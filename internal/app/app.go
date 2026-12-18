@@ -1,0 +1,66 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"firtka/internal/oidcserver"
+)
+
+type AppCfg struct {
+	Port         int
+	ClientID     string
+	ClientSecret string
+	RedirectURI  string
+	IssuerURL    string
+}
+
+func (cfg *AppCfg) Addr() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)) }
+func (cfg *AppCfg) Issuer() string {
+	if cfg.IssuerURL != "" {
+		return cfg.IssuerURL
+	}
+	return "http://" + cfg.Addr()
+}
+
+type App struct{ cfg AppCfg }
+
+func New(cfg *AppCfg) *App { return &App{cfg: *cfg} }
+
+func (a *App) Run(ctx context.Context) error {
+	cfg := a.cfg
+	handler, err := oidcserver.New(cfg.Issuer(), cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI)
+	if err != nil {
+		return fmt.Errorf("configure OIDC provider: %w", err)
+	}
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	listener, err := net.Listen("tcp", cfg.Addr())
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", cfg.Addr(), err)
+	}
+	log.Printf("Firtka demo issuer: %s (mock passwords; demo only)", cfg.Issuer())
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(listener) }()
+
+	select {
+	case err := <-serveErr:
+		return fmt.Errorf("serve HTTP: %w", err)
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			_ = srv.Close()
+			return fmt.Errorf("shut down HTTP server: %w", err)
+		}
+		if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve HTTP: %w", err)
+		}
+		return nil
+	}
+}

@@ -1,0 +1,211 @@
+package oidcserver
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/subtle"
+	"errors"
+	"slices"
+	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/op"
+
+	"firtka/internal/ephemeral"
+)
+
+const (
+	requestTTL = 5 * time.Minute
+	codeTTL    = time.Minute
+	accessTTL  = 5 * time.Minute
+)
+
+var errUnsupported = errors.New("not supported by the demo issuer")
+
+type identity struct{ subject, username string }
+
+type authRequest struct {
+	oidc.AuthRequest
+	id       string
+	browser  string
+	user     identity
+	authTime time.Time
+}
+
+func (r authRequest) GetID() string          { return r.id }
+func (r authRequest) GetACR() string         { return "" }
+func (r authRequest) GetAMR() []string       { return []string{"pwd"} }
+func (r authRequest) GetAudience() []string  { return []string{r.ClientID} }
+func (r authRequest) GetAuthTime() time.Time { return r.authTime }
+func (r authRequest) GetClientID() string    { return r.ClientID }
+func (r authRequest) GetCodeChallenge() *oidc.CodeChallenge {
+	return &oidc.CodeChallenge{Challenge: r.CodeChallenge, Method: r.CodeChallengeMethod}
+}
+func (r authRequest) GetNonce() string                   { return r.Nonce }
+func (r authRequest) GetRedirectURI() string             { return r.RedirectURI }
+func (r authRequest) GetResponseType() oidc.ResponseType { return r.ResponseType }
+func (r authRequest) GetResponseMode() oidc.ResponseMode { return r.ResponseMode }
+func (r authRequest) GetScopes() []string                { return r.Scopes }
+func (r authRequest) GetState() string                   { return r.State }
+func (r authRequest) GetSubject() string                 { return r.user.subject }
+func (r authRequest) Done() bool                         { return r.user.subject != "" }
+
+type accessGrant struct {
+	user    identity
+	profile bool
+}
+
+type storage struct {
+	client   client
+	key      *rsa.PrivateKey
+	kid      string
+	pending  ephemeral.Store[authRequest]
+	approved ephemeral.Store[authRequest]
+	codes    ephemeral.Store[authRequest]
+	access   ephemeral.Store[accessGrant]
+}
+
+var _ op.Storage = (*storage)(nil)
+
+func (s *storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, _ string) (op.AuthRequest, error) {
+	if req.CodeChallengeMethod != oidc.CodeChallengeMethodS256 || len(req.CodeChallenge) != 43 {
+		return nil, oidc.ErrInvalidRequest().WithDescription("S256 PKCE is required")
+	}
+	if req.ResponseMode != "" && req.ResponseMode != oidc.ResponseModeQuery {
+		return nil, oidc.ErrInvalidRequest().WithDescription("only query response mode is supported")
+	}
+	if !slices.Contains(req.Scopes, oidc.ScopeOpenID) {
+		return nil, oidc.ErrInvalidScope().WithDescription("openid scope is required")
+	}
+	for _, scope := range req.Scopes {
+		if scope != oidc.ScopeOpenID && scope != oidc.ScopeProfile {
+			return nil, oidc.ErrInvalidScope().WithDescription("only openid and profile scopes are supported")
+		}
+	}
+	browser, _ := ctx.Value(browserKey{}).(string)
+	if browser == "" {
+		return nil, errors.New("missing browser binding")
+	}
+	r := authRequest{AuthRequest: *req, id: rand.Text(), browser: browser}
+	s.pending.Put(r.id, r, requestTTL)
+	return r, nil
+}
+
+func (s *storage) AuthRequestByID(_ context.Context, id string) (op.AuthRequest, error) {
+	if req, ok := s.pending.Get(id); ok {
+		return req, nil
+	}
+	return nil, errors.New("authorization request expired or unknown")
+}
+
+func (s *storage) SaveAuthCode(_ context.Context, id, code string) error {
+	req, ok := s.approved.Take(id)
+	if !ok {
+		return errors.New("authorization request was not approved")
+	}
+	s.codes.Put(code, req, codeTTL)
+	return nil
+}
+
+func (s *storage) AuthRequestByCode(_ context.Context, code string) (op.AuthRequest, error) {
+	// Consume atomically so concurrent exchanges cannot reuse a code.
+	if req, ok := s.codes.Take(code); ok {
+		return req, nil
+	}
+	return nil, oidc.ErrInvalidGrant()
+}
+
+func (s *storage) DeleteAuthRequest(_ context.Context, id string) error {
+	s.pending.Take(id)
+	s.approved.Take(id)
+	return nil
+}
+
+func (s *storage) CreateAccessToken(_ context.Context, request op.TokenRequest) (string, time.Time, error) {
+	req, ok := request.(authRequest)
+	if !ok {
+		return "", time.Time{}, errUnsupported
+	}
+	id := rand.Text()
+	s.access.Put(id, accessGrant{req.user, slices.Contains(req.Scopes, oidc.ScopeProfile)}, accessTTL)
+	return id, time.Now().Add(accessTTL), nil
+}
+
+func (s *storage) GetClientByClientID(_ context.Context, id string) (op.Client, error) {
+	if id != s.client.id {
+		return nil, errors.New("unknown client")
+	}
+	return s.client, nil
+}
+
+func (s *storage) AuthorizeClientIDSecret(_ context.Context, id, secret string) error {
+	if id != s.client.id || subtle.ConstantTimeCompare([]byte(secret), []byte(s.client.secret)) != 1 {
+		return errors.New("invalid client credentials")
+	}
+	return nil
+}
+
+func (*storage) SetUserinfoFromScopes(context.Context, *oidc.UserInfo, string, string, []string) error {
+	return nil
+}
+func (s *storage) SetUserinfoFromToken(_ context.Context, info *oidc.UserInfo, id, subject, _ string) error {
+	grant, ok := s.access.Get(id)
+	if !ok || grant.user.subject != subject {
+		return errors.New("invalid access token")
+	}
+	info.Subject = subject
+	if grant.profile {
+		info.PreferredUsername = grant.user.username
+	}
+	return nil
+}
+
+func (s *storage) SigningKey(context.Context) (op.SigningKey, error) {
+	return key{s.kid, s.key}, nil
+}
+func (*storage) SignatureAlgorithms(context.Context) ([]jose.SignatureAlgorithm, error) {
+	return []jose.SignatureAlgorithm{jose.RS256}, nil
+}
+func (s *storage) KeySet(context.Context) ([]op.Key, error) {
+	return []op.Key{key{s.kid, &s.key.PublicKey}}, nil
+}
+
+type key struct {
+	id    string
+	value any
+}
+
+func (k key) ID() string                                  { return k.id }
+func (k key) Key() any                                    { return k.value }
+func (key) Algorithm() jose.SignatureAlgorithm            { return jose.RS256 }
+func (k key) SignatureAlgorithm() jose.SignatureAlgorithm { return k.Algorithm() }
+func (key) Use() string                                   { return "sig" }
+
+func (*storage) Health(context.Context) error { return nil }
+func (*storage) CreateAccessAndRefreshTokens(context.Context, op.TokenRequest, string) (string, string, time.Time, error) {
+	return "", "", time.Time{}, errUnsupported
+}
+func (*storage) TokenRequestByRefreshToken(context.Context, string) (op.RefreshTokenRequest, error) {
+	return nil, op.ErrInvalidRefreshToken
+}
+func (*storage) GetRefreshTokenInfo(context.Context, string, string) (string, string, error) {
+	return "", "", op.ErrInvalidRefreshToken
+}
+func (*storage) TerminateSession(context.Context, string, string) error { return errUnsupported }
+func (*storage) RevokeToken(context.Context, string, string, string) *oidc.Error {
+	return oidc.ErrInvalidRequest().WithDescription("revocation is not supported by the demo issuer")
+}
+func (*storage) SetIntrospectionFromToken(context.Context, *oidc.IntrospectionResponse, string, string, string) error {
+	return errUnsupported
+}
+func (*storage) GetPrivateClaimsFromScopes(context.Context, string, string, []string) (map[string]any, error) {
+	return nil, nil
+}
+func (*storage) GetKeyByIDAndClientID(context.Context, string, string) (*jose.JSONWebKey, error) {
+	return nil, errUnsupported
+}
+func (*storage) ValidateJWTProfileScopes(context.Context, string, []string) ([]string, error) {
+	return nil, errUnsupported
+}

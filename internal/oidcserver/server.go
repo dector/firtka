@@ -1,0 +1,220 @@
+package oidcserver
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"html/template"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/op"
+
+	"firtka/internal/ephemeral"
+)
+
+const (
+	browserCookie = "firtka_browser"
+	sessionCookie = "firtka_session"
+	sessionTTL    = 8 * time.Hour
+)
+
+type browserKey struct{}
+
+type session struct {
+	user     identity
+	authTime time.Time
+}
+
+type loginServer struct {
+	issuer     string
+	loginPath  string
+	cookiePath string
+	secure     bool
+	provider   *op.Provider
+	store      *storage
+	sessions   ephemeral.Store[session]
+}
+
+func New(issuer, clientID, clientSecret, redirectURI string) (http.Handler, error) {
+	if clientID == "" || clientSecret == "" {
+		return nil, errors.New("client ID and secret must not be empty")
+	}
+	public, err := url.Parse(issuer)
+	if err != nil || !isDemoURL(public) {
+		return nil, errors.New("issuer must be a loopback URL or an HTTPS .ts.net URL")
+	}
+	callback, err := url.Parse(redirectURI)
+	if err != nil || !isDemoURL(callback) || (!isLoopback(callback.Hostname()) && callback.Host != public.Host) {
+		return nil, errors.New("redirect URI must be loopback or HTTPS on the issuer's .ts.net host")
+	}
+	prefix := strings.TrimSuffix(public.Path, "/")
+	loginPath := prefix + "/login"
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return nil, err
+	}
+	s := &storage{client: client{clientID, clientSecret, redirectURI, loginPath}, key: key, kid: rand.Text()}
+	var cryptoKey [32]byte
+	rand.Read(cryptoKey[:])
+	cfg := &op.Config{
+		CryptoKey: cryptoKey, CryptoKeyId: rand.Text(), CodeMethodS256: true,
+		SupportedScopes: []string{oidc.ScopeOpenID, oidc.ScopeProfile},
+		SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "preferred_username"},
+	}
+	provider, err := op.NewProvider(cfg, s, op.StaticIssuer(issuer), op.WithAllowInsecure(), op.WithCORSOptions(nil))
+	if err != nil {
+		return nil, err
+	}
+	login := &loginServer{
+		issuer: issuer, provider: provider, store: s, loginPath: loginPath,
+		cookiePath: prefix + "/", secure: public.Scheme == "https",
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("Firtka demo issuer. Start sign-in from a registered service.\n"))
+	})
+	mux.HandleFunc("GET /login", login.show)
+	mux.HandleFunc("POST /login", login.submit)
+	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
+	mux.Handle("POST "+provider.TokenEndpoint().Relative(), provider)
+	mux.Handle("GET "+provider.KeysEndpoint().Relative(), provider)
+	mux.Handle("GET "+oidc.DiscoveryEndpoint, provider)
+	mux.Handle("GET "+provider.UserinfoEndpoint().Relative(), provider)
+	mux.Handle("POST "+provider.UserinfoEndpoint().Relative(), provider)
+	var routes http.Handler = mux
+	if prefix != "" {
+		routes = http.StripPrefix(prefix, mux)
+	}
+	protected := http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(routes, 16<<10))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.EqualFold(r.Host, public.Host) {
+			http.Error(w, "Unexpected host", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; form-action 'self' "+callback.Scheme+"://"+callback.Host)
+		w.Header().Set("Cache-Control", "no-store")
+		protected.ServeHTTP(w, r)
+	}), nil
+}
+
+func isDemoURL(u *url.URL) bool {
+	if u.User != nil || u.Fragment != "" {
+		return false
+	}
+	if isLoopback(u.Hostname()) {
+		return u.Scheme == "http" || u.Scheme == "https"
+	}
+	host, ok := strings.CutSuffix(strings.ToLower(u.Hostname()), ".ts.net")
+	return u.Scheme == "https" && ok && host != ""
+}
+
+func isLoopback(host string) bool { return host == "localhost" || net.ParseIP(host).IsLoopback() }
+
+func (l *loginServer) authorize(w http.ResponseWriter, r *http.Request) {
+	browser := ephemeral.Cookie(r, browserCookie)
+	if browser == "" {
+		browser = rand.Text()
+		ephemeral.SetCookie(w, browserCookie, browser, l.cookiePath, sessionTTL, l.secure)
+	}
+	ctx := context.WithValue(r.Context(), browserKey{}, browser)
+	l.provider.ServeHTTP(w, r.WithContext(ctx))
+}
+
+func (l *loginServer) request(r *http.Request, id string) (authRequest, bool) {
+	req, ok := l.store.pending.Get(id)
+	return req, ok && req.browser == ephemeral.Cookie(r, browserCookie)
+}
+
+func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
+	req, ok := l.request(r, r.URL.Query().Get("id"))
+	if !ok {
+		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
+		return
+	}
+	existing, ok := l.sessions.Get(ephemeral.Cookie(r, sessionCookie))
+	if ok && (req.MaxAge == nil || uint64(time.Since(existing.authTime)/time.Second) < uint64(*req.MaxAge)) &&
+		!slices.Contains(req.Prompt, oidc.PromptLogin) && !slices.Contains(req.Prompt, oidc.PromptSelectAccount) {
+		l.finish(w, r, req.id, existing)
+		return
+	}
+	if slices.Contains(req.Prompt, oidc.PromptNone) {
+		l.store.pending.Take(req.id)
+		ctx := op.ContextWithIssuer(r.Context(), l.issuer)
+		op.AuthRequestError(w, r.WithContext(ctx), req, oidc.ErrLoginRequired(), l.provider)
+		return
+	}
+	l.renderLogin(w, req.id, req.LoginHint, "", http.StatusOK)
+}
+
+func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid login form", http.StatusBadRequest)
+		return
+	}
+	req, ok := l.request(r, r.PostForm.Get("id"))
+	if !ok {
+		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
+		return
+	}
+	username := strings.TrimSpace(r.PostForm.Get("username"))
+	password := r.PostForm.Get("password")
+	switch {
+	case username == "" || password == "":
+		l.renderLogin(w, req.id, username, "Enter a username and password.", http.StatusBadRequest)
+		return
+	case password == "404":
+		l.renderLogin(w, req.id, username, "Wrong password.", http.StatusUnauthorized)
+		return
+	}
+	// Demo only: the same username yields the same OIDC subject without a user database.
+	sum := sha256.Sum256([]byte(username))
+	signedIn := session{identity{base64.RawURLEncoding.EncodeToString(sum[:]), username}, time.Now()}
+	l.sessions.Take(ephemeral.Cookie(r, sessionCookie))
+	id := rand.Text()
+	l.sessions.Put(id, signedIn, sessionTTL)
+	ephemeral.SetCookie(w, sessionCookie, id, l.cookiePath, sessionTTL, l.secure)
+	l.finish(w, r, req.id, signedIn)
+}
+
+func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn session) {
+	req, ok := l.store.pending.Take(id)
+	if !ok {
+		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
+		return
+	}
+	req.user, req.authTime = signedIn.user, signedIn.authTime
+	l.store.approved.Put(req.id, req, codeTTL)
+	ctx := op.ContextWithIssuer(r.Context(), l.issuer)
+	op.AuthResponse(req, l.provider, w, r.WithContext(ctx))
+}
+
+var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
+<meta charset="utf-8">
+<title>Log in to Firtka</title>
+<h1>Log in to Firtka</h1>
+<p>Local demo. Do not enter a real password.</p>
+{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+<form method="post" action="{{.Path}}">
+  <input type="hidden" name="id" value="{{.ID}}">
+  <p><label>Username <input name="username" value="{{.Username}}" autocomplete="off" required></label></p>
+  <p><label>Password <input name="password" type="password" autocomplete="off" required></label></p>
+  <button>Log in</button>
+</form>`))
+
+func (l *loginServer) renderLogin(w http.ResponseWriter, id, username, message string, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = loginPage.Execute(w, struct{ Path, ID, Username, Message string }{l.loginPath, id, username, message})
+}
