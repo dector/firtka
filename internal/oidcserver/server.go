@@ -85,6 +85,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 		_, _ = w.Write([]byte(faviconSVG))
 	})
 	mux.HandleFunc("GET /users", login.listUsers)
+	mux.HandleFunc("GET /users.css", serveUsersCSS)
 	mux.HandleFunc("GET /services", login.listServices)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
