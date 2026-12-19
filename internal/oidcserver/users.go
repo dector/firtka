@@ -36,6 +36,7 @@ var usersPage = template.Must(template.New("users").Parse(`<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Firtka users</title>
+  ` + faviconLink + `
 </head>
 <body>
 <main>

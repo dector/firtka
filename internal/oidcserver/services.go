@@ -30,6 +30,7 @@ var servicesPage = template.Must(template.New("services").Parse(`<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Firtka services</title>
+  ` + faviconLink + `
 </head>
 <body>
 <main>

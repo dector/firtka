@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
 	"errors"
 	"html/template"
@@ -27,8 +28,13 @@ const (
 	browserCookie = "firtka_browser"
 	sessionCookie = "firtka_session"
 	browserTTL    = 8 * time.Hour
-	pageCSP       = "default-src 'none'; frame-ancestors 'none'; form-action 'self'"
+	pageCSP       = "default-src 'none'; img-src 'self'; frame-ancestors 'none'; form-action 'self'"
 )
+
+//go:embed favicon.svg
+var faviconSVG string
+
+const faviconLink = `<link rel="icon" type="image/svg+xml" href="./favicon.svg">`
 
 type browserKey struct{}
 
@@ -73,6 +79,10 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("Firtka demo issuer. Start sign-in from a registered service.\n"))
+	})
+	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		_, _ = w.Write([]byte(faviconSVG))
 	})
 	mux.HandleFunc("GET /users", login.listUsers)
 	mux.HandleFunc("GET /services", login.listServices)
@@ -234,6 +244,7 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <head>
   <meta charset="utf-8">
   <title>Log in to Firtka</title>
+  ` + faviconLink + `
   ` + webui.DarkHead + `
 </head>
 <body>
