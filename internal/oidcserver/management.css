@@ -78,7 +78,7 @@ main {
 h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; }
 .description { margin: 4px 0 0; color: var(--muted); }
 
-.user-list {
+.table-panel {
   overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -96,6 +96,9 @@ th {
 }
 td { padding: 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 tbody tr:hover { background: var(--surface-low); }
+.services-table th:first-child { width: 35%; }
+.services-table td { font: 12px/16px ui-monospace, monospace; }
+.services-table td:last-child { color: var(--muted); }
 .empty { margin: 0; padding: 16px; color: var(--muted); }
 
 .footer-inner {
