@@ -16,7 +16,7 @@ func consolePage(next string) string {
 	return "users"
 }
 
-func (l *loginServer) adminOnly(landing string, next http.HandlerFunc) http.HandlerFunc {
+func (l *loginServer) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		session, found, err := l.users.FindSession(ctx, l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
@@ -25,11 +25,7 @@ func (l *loginServer) adminOnly(landing string, next http.HandlerFunc) http.Hand
 			return
 		}
 		if !found {
-			target := l.loginPath
-			if landing == "services" {
-				target += "?next=services"
-			}
-			http.Redirect(w, r, target, http.StatusSeeOther)
+			l.notFound(w, r)
 			return
 		}
 		admin, err := l.users.IsAdmin(ctx, session.UserUID)
@@ -58,14 +54,14 @@ const managementShell = `{{define "head"}}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Firtka {{.}}</title>
-  ` + faviconLink + `
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <link rel="stylesheet" href="./management.css">
 {{end}}
 {{define "header"}}
 <header>
   <div class="shell header-inner">
     <span class="brand">
-      ` + brandIcon + `
+      <img src="../favicon.svg" width="20" height="20" alt="">
       Firtka <span class="protocol">OIDC</span>
     </span>
     <nav aria-label="Primary">

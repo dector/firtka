@@ -33,9 +33,6 @@ const (
 //go:embed favicon.svg
 var faviconSVG string
 
-const faviconLink = `<link rel="icon" type="image/svg+xml" href="./favicon.svg">`
-const brandIcon = `<img src="./favicon.svg" width="20" height="20" alt="">`
-
 type browserKey struct{}
 
 type loginServer struct {
@@ -76,18 +73,18 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 		cookiePath: prefix + "/", secure: public.Scheme == "https",
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", login.adminOnly("users", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, login.cookiePath+"users", http.StatusSeeOther)
-	}))
 	mux.HandleFunc("GET /", login.notFound)
+	mux.HandleFunc("GET /admin", login.adminOnly(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, login.cookiePath+"admin/users", http.StatusSeeOther)
+	}))
+	mux.HandleFunc("GET /admin/users", login.adminOnly(login.listUsers))
+	mux.HandleFunc("GET /admin/services", login.adminOnly(login.listServices))
+	mux.HandleFunc("GET /admin/management.css", login.adminOnly(serveManagementCSS))
 	mux.HandleFunc("GET /not-found.css", serveNotFoundCSS)
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		_, _ = w.Write([]byte(faviconSVG))
 	})
-	mux.HandleFunc("GET /users", login.adminOnly("users", login.listUsers))
-	mux.HandleFunc("GET /services", login.adminOnly("services", login.listServices))
-	mux.HandleFunc("GET /management.css", serveManagementCSS)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
 	mux.HandleFunc("GET /login.css", serveLoginCSS)
@@ -246,7 +243,7 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l.startSession(w, r, signedIn) {
-		http.Redirect(w, r, l.cookiePath+form.Next, http.StatusSeeOther)
+		http.Redirect(w, r, l.cookiePath+"admin/"+form.Next, http.StatusSeeOther)
 	}
 }
 
