@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"firtka/internal/oidcserver"
+	"firtka/internal/users"
 )
 
 type AppCfg struct {
@@ -35,7 +36,7 @@ func New(cfg *AppCfg) *App { return &App{cfg: *cfg} }
 
 func (a *App) Run(ctx context.Context) error {
 	cfg := a.cfg
-	handler, err := oidcserver.New(cfg.Issuer(), cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI)
+	handler, err := oidcserver.New(cfg.Issuer(), cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI, &users.Memory{})
 	if err != nil {
 		return fmt.Errorf("configure OIDC provider: %w", err)
 	}

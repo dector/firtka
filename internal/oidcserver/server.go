@@ -42,10 +42,11 @@ type loginServer struct {
 	secure     bool
 	provider   *op.Provider
 	store      *storage
+	users      UserStore
 	sessions   ephemeral.Store[session]
 }
 
-func New(issuer, clientID, clientSecret, redirectURI string) (http.Handler, error) {
+func New(issuer, clientID, clientSecret, redirectURI string, users UserStore) (http.Handler, error) {
 	if clientID == "" || clientSecret == "" {
 		return nil, errors.New("client ID and secret must not be empty")
 	}
@@ -76,7 +77,7 @@ func New(issuer, clientID, clientSecret, redirectURI string) (http.Handler, erro
 		return nil, err
 	}
 	login := &loginServer{
-		issuer: issuer, provider: provider, store: s, loginPath: loginPath,
+		issuer: issuer, provider: provider, store: s, users: users, loginPath: loginPath,
 		cookiePath: prefix + "/", secure: public.Scheme == "https",
 	}
 	mux := http.NewServeMux()
@@ -84,6 +85,7 @@ func New(issuer, clientID, clientSecret, redirectURI string) (http.Handler, erro
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("Firtka demo issuer. Start sign-in from a registered service.\n"))
 	})
+	mux.HandleFunc("GET /users", login.listUsers)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
 	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
@@ -147,7 +149,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 	existing, ok := l.sessions.Get(ephemeral.Cookie(r, sessionCookie))
 	if ok && (req.MaxAge == nil || uint64(time.Since(existing.authTime)/time.Second) < uint64(*req.MaxAge)) &&
 		!slices.Contains(req.Prompt, oidc.PromptLogin) && !slices.Contains(req.Prompt, oidc.PromptSelectAccount) {
-		l.finish(w, r, req.id, existing)
+		l.finish(w, r, req.id, existing, false)
 		return
 	}
 	if slices.Contains(req.Prompt, oidc.PromptNone) {
@@ -182,18 +184,24 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 	// Demo only: the same username yields the same OIDC subject without a user database.
 	sum := sha256.Sum256([]byte(username))
 	signedIn := session{identity{base64.RawURLEncoding.EncodeToString(sum[:]), username}, time.Now()}
-	l.sessions.Take(ephemeral.Cookie(r, sessionCookie))
-	id := rand.Text()
-	l.sessions.Put(id, signedIn, sessionTTL)
-	ephemeral.SetCookie(w, sessionCookie, id, l.cookiePath, sessionTTL, l.secure)
-	l.finish(w, r, req.id, signedIn)
+	l.finish(w, r, req.id, signedIn, true)
 }
 
-func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn session) {
+func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn session, newSession bool) {
 	req, ok := l.store.pending.Take(id)
 	if !ok {
 		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
 		return
+	}
+	if newSession {
+		if err := l.users.Record(r.Context(), signedIn.user.username); err != nil {
+			http.Error(w, "Could not complete sign-in. Start again from the service.", http.StatusInternalServerError)
+			return
+		}
+		l.sessions.Take(ephemeral.Cookie(r, sessionCookie))
+		sessionID := rand.Text()
+		l.sessions.Put(sessionID, signedIn, sessionTTL)
+		ephemeral.SetCookie(w, sessionCookie, sessionID, l.cookiePath, sessionTTL, l.secure)
 	}
 	req.user, req.authTime = signedIn.user, signedIn.authTime
 	l.store.approved.Put(req.id, req, codeTTL)
