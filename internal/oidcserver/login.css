@@ -43,6 +43,16 @@ main { display: grid; width: min(100%, 400px); gap: 24px; }
 
 h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; }
 .description { margin: 4px 0 0; color: var(--muted); text-wrap: pretty; }
+.totp-qr {
+  display: block;
+  width: 256px;
+  max-width: 100%;
+  height: auto;
+  margin: 16px auto;
+  padding: 16px;
+  background: white;
+}
+.setup-key { overflow-wrap: anywhere; user-select: all; }
 form, .field { display: grid; gap: 16px; }
 .field { gap: 4px; }
 label { font-size: 12px; font-weight: 500; letter-spacing: 0.2px; }

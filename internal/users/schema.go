@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 1
+	schemaVersion = 2
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -39,6 +39,18 @@ const accountSchema = `
 	);
 `
 
+const adminTOTPSchema = `
+	ALTER TABLE sessions ADD COLUMN admin_verified INTEGER NOT NULL DEFAULT 0;
+	CREATE TABLE admin_totp (
+		user_uid TEXT PRIMARY KEY NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+		generation INTEGER NOT NULL DEFAULT 0,
+		secret TEXT NOT NULL DEFAULT '',
+		last_step INTEGER NOT NULL DEFAULT -1,
+		failures INTEGER NOT NULL DEFAULT 0,
+		attempt_window_end INTEGER NOT NULL DEFAULT 0
+	);
+`
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -52,10 +64,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if version == schemaVersion {
 		return tx.Commit()
 	}
-	if version != 0 {
+	switch version {
+	case 0:
+		if err := migrateAccounts(ctx, tx); err != nil {
+			return err
+		}
+	case 1:
+	default:
 		return fmt.Errorf("unsupported Firtka database version %d", version)
 	}
+	if _, err := tx.ExecContext(ctx, adminTOTPSchema+fmt.Sprintf(`PRAGMA user_version = %d;`, schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+func migrateAccounts(ctx context.Context, tx *sql.Tx) error {
 	var legacy bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'users')`).Scan(&legacy); err != nil {
 		return err
@@ -74,14 +98,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+	_, err := tx.ExecContext(ctx, `
 		CREATE INDEX sessions_expiry ON sessions(expires_at);
 		CREATE INDEX sessions_user_uid ON sessions(user_uid);
-		PRAGMA user_version = %d;
-	`, schemaVersion)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	`)
+	return err
 }
 
 func copyLegacyAccounts(ctx context.Context, tx *sql.Tx) error {

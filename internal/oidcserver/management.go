@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"firtka/internal/ephemeral"
+	"firtka/internal/users"
 )
 
 // Console redirects are restricted to known pages, not arbitrary URLs.
@@ -19,12 +20,14 @@ func consolePage(next string) string {
 func (l *loginServer) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		session, found, err := l.users.FindSession(ctx, l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
+		now := time.Now()
+		session, found, err := l.users.FindSession(ctx, l.issuer, ephemeral.Cookie(r, sessionCookie), now)
 		if err != nil {
 			http.Error(w, "Could not check the sign-in session.", http.StatusInternalServerError)
 			return
 		}
-		if !found {
+		// OIDC session renewal must not extend the admin verification period.
+		if !found || !session.AdminVerified || !now.Before(session.AuthTime.Add(users.SessionLifetime)) {
 			l.notFound(w, r)
 			return
 		}

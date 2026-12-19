@@ -36,13 +36,14 @@ var faviconSVG string
 type browserKey struct{}
 
 type loginServer struct {
-	issuer     string
-	loginPath  string
-	cookiePath string
-	secure     bool
-	provider   *op.Provider
-	store      *storage
-	users      UserStore
+	issuer      string
+	loginPath   string
+	cookiePath  string
+	secure      bool
+	provider    *op.Provider
+	store       *storage
+	users       UserStore
+	adminLogins ephemeral.Store[adminLogin]
 }
 
 func New(issuer string, services ServiceStore, users UserStore) (http.Handler, error) {
@@ -165,6 +166,10 @@ func allowLoginCallback(w http.ResponseWriter, req authRequest) {
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if !query.Has("id") {
+		if query.Has("totp") {
+			l.showAdminTOTP(w, r)
+			return
+		}
 		l.renderLogin(w, loginForm{Next: consolePage(query.Get("next"))}, http.StatusOK)
 		return
 	}
@@ -200,6 +205,10 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid login form", http.StatusBadRequest)
 		return
 	}
+	if !r.PostForm.Has("id") && r.PostForm.Has("totp") {
+		l.submitAdminTOTP(w, r)
+		return
+	}
 	form := loginForm{Username: strings.TrimSpace(r.PostForm.Get("username"))}
 	if r.PostForm.Has("id") {
 		req, ok := l.request(r, r.PostForm.Get("id"))
@@ -228,23 +237,12 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		l.renderLogin(w, form, http.StatusUnauthorized)
 		return
 	}
-	signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}
 	if form.ID != "" {
+		signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}
 		l.finish(w, r, form.ID, signedIn, true)
 		return
 	}
-	admin, err := l.users.IsAdmin(r.Context(), uid)
-	if err != nil {
-		http.Error(w, "Could not check permissions.", http.StatusInternalServerError)
-		return
-	}
-	if !admin {
-		l.notFound(w, r)
-		return
-	}
-	if l.startSession(w, r, signedIn) {
-		http.Redirect(w, r, l.cookiePath+"admin/"+form.Next, http.StatusSeeOther)
-	}
+	l.beginAdminTOTP(w, r, uid, form.Username, form.Next)
 }
 
 func (l *loginServer) startSession(w http.ResponseWriter, r *http.Request, signedIn users.Session) bool {

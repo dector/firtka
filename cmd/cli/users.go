@@ -88,6 +88,20 @@ func setAdmin(grant bool) cli.ActionFunc {
 	}
 }
 
+func resetTOTP(ctx context.Context, cmd *cli.Command) error {
+	uid := strings.TrimSpace(cmd.Args().First())
+	if cmd.Args().Len() != 1 || uid == "" {
+		return errors.New("usage: firtka ctl users reset-totp UID")
+	}
+	return withUsers(ctx, func(accounts *users.SQLite) error {
+		if err := accounts.ResetAdminTOTP(ctx, uid); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintf(cmd.Writer, "Reset authenticator setup and revoked all sessions for %s.\n", uid)
+		return err
+	})
+}
+
 func withUsers(ctx context.Context, run func(*users.SQLite) error) error {
 	path, err := config.DatabasePath()
 	if err != nil {

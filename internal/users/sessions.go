@@ -14,11 +14,12 @@ const (
 )
 
 type Session struct {
-	UserUID   string
-	Username  string
-	AuthTime  time.Time
-	ExpiresAt time.Time
-	Current   bool
+	UserUID       string
+	Username      string
+	AuthTime      time.Time
+	ExpiresAt     time.Time
+	Current       bool
+	AdminVerified bool
 }
 
 func sessionHash(token string) []byte {
@@ -32,6 +33,13 @@ func (s *SQLite) StartSession(ctx context.Context, issuer, uid, oldToken, newTok
 		return err
 	}
 	defer tx.Rollback()
+	if err := insertSession(ctx, tx, issuer, uid, oldToken, newToken, now, false); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertSession(ctx context.Context, tx *sql.Tx, issuer, uid, oldToken, newToken string, now time.Time, adminVerified bool) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return err
 	}
@@ -43,12 +51,10 @@ func (s *SQLite) StartSession(ctx context.Context, issuer, uid, oldToken, newTok
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions
-		(issuer, user_uid, auth_time, expires_at, current_hash) VALUES (?, ?, ?, ?, ?)`,
-		issuer, uid, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err := tx.ExecContext(ctx, `INSERT INTO sessions
+		(issuer, user_uid, auth_time, expires_at, current_hash, admin_verified) VALUES (?, ?, ?, ?, ?, ?)`,
+		issuer, uid, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken), adminVerified)
+	return err
 }
 
 func (s *SQLite) FindSession(ctx context.Context, issuer, token string, now time.Time) (session Session, found bool, err error) {
@@ -57,11 +63,11 @@ func (s *SQLite) FindSession(ctx context.Context, issuer, token string, now time
 	}
 	hash := sessionHash(token)
 	var authenticated, expires int64
-	err = s.db.QueryRowContext(ctx, `SELECT u.uid, u.username, s.auth_time, s.expires_at, s.current_hash = ?
+	err = s.db.QueryRowContext(ctx, `SELECT u.uid, u.username, s.auth_time, s.expires_at, s.current_hash = ?, s.admin_verified
 		FROM sessions AS s JOIN users AS u ON u.uid = s.user_uid WHERE issuer = ? AND expires_at > ? AND
 		(current_hash = ? OR (previous_hash = ? AND previous_expires_at > ?))`,
 		hash, issuer, now.Unix(), hash, hash, now.Unix()).
-		Scan(&session.UserUID, &session.Username, &authenticated, &expires, &session.Current)
+		Scan(&session.UserUID, &session.Username, &authenticated, &expires, &session.Current, &session.AdminVerified)
 	if errors.Is(err, sql.ErrNoRows) {
 		return session, false, nil
 	}
