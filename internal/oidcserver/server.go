@@ -80,6 +80,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	}))
 	mux.HandleFunc("GET /admin/users", login.adminOnly(login.listUsers))
 	mux.HandleFunc("GET /admin/services", login.adminOnly(login.listServices))
+	mux.HandleFunc("POST /admin/services", login.adminOnly(login.manageService))
 	mux.HandleFunc("GET /admin/management.css", login.adminOnly(serveManagementCSS))
 	mux.HandleFunc("GET /not-found.css", serveNotFoundCSS)
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
@@ -152,7 +153,11 @@ func (l *loginServer) authorize(w http.ResponseWriter, r *http.Request) {
 
 func (l *loginServer) request(r *http.Request, id string) (authRequest, bool) {
 	req, ok := l.store.pending.Get(id)
-	return req, ok && req.browser == ephemeral.Cookie(r, browserCookie)
+	if !ok || req.browser != ephemeral.Cookie(r, browserCookie) {
+		return req, false
+	}
+	_, current := l.store.clientForRequest(r.Context(), req)
+	return req, current
 }
 
 // Allow the login form to redirect only to this request's registered callback origin.
@@ -260,6 +265,10 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 	req, ok := l.store.pending.Take(id)
 	if !ok {
 		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
+		return
+	}
+	if _, current := l.store.clientForRequest(r.Context(), req); !current {
+		http.Error(w, "This sign-in is no longer available. Start again from the service.", http.StatusBadRequest)
 		return
 	}
 	if newSession {

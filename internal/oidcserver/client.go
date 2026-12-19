@@ -8,7 +8,10 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-type client struct{ id, secret, redirectURI, loginPath string }
+type client struct {
+	id, secret, redirectURI, loginPath string
+	signInVersion, userInfoVersion     int64
+}
 
 func (c client) GetID() string                                          { return c.id }
 func (c client) RedirectURIs() []string                                 { return []string{c.redirectURI} }
