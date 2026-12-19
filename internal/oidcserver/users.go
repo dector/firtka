@@ -12,6 +12,7 @@ import (
 
 type UserStore interface {
 	List(ctx context.Context) ([]string, error)
+	IsAdmin(ctx context.Context, uid string) (bool, error)
 	VerifyPassword(ctx context.Context, username string, password []byte) (string, error)
 	StartSession(ctx context.Context, issuer, uid, oldToken, newToken string, now time.Time) error
 	FindSession(ctx context.Context, issuer, token string, now time.Time) (users.Session, bool, error)
@@ -26,7 +27,7 @@ func (l *loginServer) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(names)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", managementCSP)
+	w.Header().Set("Content-Security-Policy", styledPageCSP)
 	_ = usersPage.Execute(w, names)
 }
 

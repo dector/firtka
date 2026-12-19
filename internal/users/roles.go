@@ -17,6 +17,14 @@ func (s *SQLite) LookupUID(ctx context.Context, username string) (string, error)
 	return uid, err
 }
 
+func (s *SQLite) IsAdmin(ctx context.Context, uid string) (bool, error) {
+	var admin bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM global_role_assignments WHERE user_uid = ? AND role = 'admin'
+	)`, uid).Scan(&admin)
+	return admin, err
+}
+
 func (s *SQLite) SetAdmin(ctx context.Context, uid string, grant bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

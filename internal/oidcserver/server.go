@@ -28,6 +28,7 @@ const (
 	sessionCookie = "firtka_session"
 	browserTTL    = 8 * time.Hour
 	pageCSP       = "default-src 'none'; img-src 'self'; frame-ancestors 'none'; form-action 'self'"
+	styledPageCSP = pageCSP + "; style-src 'self'"
 )
 
 //go:embed favicon.svg
@@ -76,16 +77,14 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 		cookiePath: prefix + "/", secure: public.Scheme == "https",
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("Firtka demo issuer. Start sign-in from a registered service.\n"))
-	})
+	mux.HandleFunc("GET /", login.notFound)
+	mux.HandleFunc("GET /not-found.css", serveNotFoundCSS)
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		_, _ = w.Write([]byte(faviconSVG))
 	})
-	mux.HandleFunc("GET /users", login.listUsers)
-	mux.HandleFunc("GET /services", login.listServices)
+	mux.HandleFunc("GET /users", login.adminOnly(login.listUsers))
+	mux.HandleFunc("GET /services", login.adminOnly(login.listServices))
 	mux.HandleFunc("GET /management.css", serveManagementCSS)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
@@ -98,7 +97,15 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	mux.Handle("POST "+provider.UserinfoEndpoint().Relative(), provider)
 	var routes http.Handler = mux
 	if prefix != "" {
-		routes = http.StripPrefix(prefix, mux)
+		mounted := http.StripPrefix(prefix, mux)
+		routes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+				r.URL.Path != prefix && !strings.HasPrefix(r.URL.Path, login.cookiePath) {
+				login.notFound(w, r)
+				return
+			}
+			mounted.ServeHTTP(w, r)
+		})
 	}
 	protected := http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(routes, 16<<10))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -151,7 +158,12 @@ func allowLoginCallback(w http.ResponseWriter, req authRequest) {
 }
 
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
-	req, ok := l.request(r, r.URL.Query().Get("id"))
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		l.notFound(w, r)
+		return
+	}
+	req, ok := l.request(r, id)
 	if !ok {
 		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 		return

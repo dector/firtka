@@ -20,7 +20,7 @@ func (l *loginServer) listServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", managementCSP)
+	w.Header().Set("Content-Security-Policy", styledPageCSP)
 	_ = servicesPage.Execute(w, registered)
 }
 
