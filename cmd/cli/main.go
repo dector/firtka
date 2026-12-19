@@ -20,7 +20,7 @@ func main() {
 			{
 				Name:  "ctl",
 				Usage: "Manage Firtka",
-				Commands: []*cli.Command{{
+				Commands: []*cli.Command{accessCommand(), {
 					Name:  "users",
 					Usage: "Manage user accounts",
 					Commands: []*cli.Command{

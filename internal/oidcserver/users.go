@@ -15,6 +15,7 @@ type UserStore interface {
 	RecordLogin(ctx context.Context, event users.LoginEvent) error
 	LoginHistory(ctx context.Context, cursor int64, newer bool, limit int) ([]users.LoginEvent, bool, error)
 	IsAdmin(ctx context.Context, uid string) (bool, error)
+	CanAccessService(ctx context.Context, uid, clientID string) (bool, error)
 	VerifyPassword(ctx context.Context, username string, password []byte) (string, error)
 	InviteAvailable(ctx context.Context, token string) (bool, error)
 	RedeemInvite(ctx context.Context, token, username string, password []byte) (string, error)

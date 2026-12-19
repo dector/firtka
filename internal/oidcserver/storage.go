@@ -24,7 +24,7 @@ const (
 
 var errUnsupported = errors.New("not supported by the demo issuer")
 
-type identity struct{ subject, username string }
+type identity struct{ uid, subject, username string }
 
 type authRequest struct {
 	oidc.AuthRequest
@@ -62,6 +62,7 @@ type accessGrant struct {
 
 type storage struct {
 	services  ServiceStore
+	users     UserStore
 	loginPath string
 	key       *rsa.PrivateKey
 	kid       string
@@ -127,6 +128,9 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 	if _, current := s.clientForRequest(ctx, req); !current {
 		return unavailableService()
 	}
+	if !s.userCanAccess(ctx, req.user, req.ClientID) {
+		return oidc.ErrAccessDenied()
+	}
 	s.codes.Put(code, req, codeTTL)
 	return nil
 }
@@ -134,7 +138,7 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 func (s *storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRequest, error) {
 	// Consume atomically so concurrent exchanges cannot reuse a code.
 	if req, ok := s.codes.Take(code); ok {
-		if _, current := s.clientForRequest(ctx, req); current {
+		if _, current := s.clientForRequest(ctx, req); current && s.userCanAccess(ctx, req.user, req.ClientID) {
 			return req, nil
 		}
 	}
@@ -153,7 +157,7 @@ func (s *storage) CreateAccessToken(ctx context.Context, request op.TokenRequest
 		return "", time.Time{}, errUnsupported
 	}
 	registered, current := s.clientForRequest(ctx, req)
-	if !current {
+	if !current || !s.userCanAccess(ctx, req.user, req.ClientID) {
 		return "", time.Time{}, oidc.ErrInvalidGrant()
 	}
 	id := rand.Text()
@@ -204,7 +208,7 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 		return errors.New("invalid access token")
 	}
 	version, err := s.services.UserInfoVersion(ctx, grant.clientID)
-	if err != nil || version != grant.userInfoVersion {
+	if err != nil || version != grant.userInfoVersion || !s.userCanAccess(ctx, grant.user, grant.clientID) {
 		return errors.New("invalid access token")
 	}
 	info.Subject = subject
@@ -212,6 +216,11 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 		info.PreferredUsername = grant.user.username
 	}
 	return nil
+}
+
+func (s *storage) userCanAccess(ctx context.Context, user identity, clientID string) bool {
+	allowed, err := s.users.CanAccessService(ctx, user.uid, clientID)
+	return err == nil && allowed
 }
 
 func (s *storage) SigningKey(context.Context) (op.SigningKey, error) {

@@ -114,6 +114,9 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		target = registered
+		if !l.requireServiceAccess(w, r, login.uid, login.username, target) {
+			return
+		}
 		allowLoginCallback(w, req)
 		input.OldSessionToken = ephemeral.Cookie(r, sessionCookie)
 		input.NewSessionToken = rand.Text()

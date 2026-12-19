@@ -58,7 +58,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
-	s := &storage{services: services, loginPath: loginPath, key: key, kid: rand.Text()}
+	s := &storage{services: services, users: users, loginPath: loginPath, key: key, kid: rand.Text()}
 	var cryptoKey [32]byte
 	rand.Read(cryptoKey[:])
 	cfg := &op.Config{
@@ -195,6 +195,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 		return
 	}
+	form := loginForm{ID: req.id, Username: req.LoginHint}
 	if !slices.Contains(req.Prompt, oidc.PromptLogin) && !slices.Contains(req.Prompt, oidc.PromptSelectAccount) {
 		now := time.Now()
 		existing, found, err := l.users.FindSession(r.Context(), l.issuer, ephemeral.Cookie(r, sessionCookie), now)
@@ -203,8 +204,16 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if found && (req.MaxAge == nil || now.Sub(existing.AuthTime) < time.Duration(*req.MaxAge)*time.Second) {
-			l.finish(w, r, req.id, existing, nil)
-			return
+			allowed, err := l.users.CanAccessService(r.Context(), existing.UserUID, req.ClientID)
+			if err != nil {
+				http.Error(w, "Could not check service access.", http.StatusInternalServerError)
+				return
+			}
+			if allowed {
+				l.finish(w, r, req.id, existing, nil)
+				return
+			}
+			form.Message = "Your current account does not have access to this service. Sign in with a different account."
 		}
 	}
 	if slices.Contains(req.Prompt, oidc.PromptNone) {
@@ -214,7 +223,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowLoginCallback(w, req)
-	l.renderLogin(w, loginForm{ID: req.id, Username: req.LoginHint}, http.StatusOK)
+	l.renderLogin(w, form, http.StatusOK)
 }
 
 func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
@@ -262,6 +271,9 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if form.ID != "" {
+		if !l.requireServiceAccess(w, r, uid, form.Username, target) {
+			return
+		}
 		state, err := l.users.InviteTOTP(r.Context(), uid)
 		if err != nil {
 			http.Error(w, "Could not check authenticator setup.", http.StatusInternalServerError)
@@ -276,6 +288,20 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l.beginAdminTOTP(w, r, uid, form.Username, form.Next)
+}
+
+func (l *loginServer) requireServiceAccess(w http.ResponseWriter, r *http.Request, uid, username string, target client) bool {
+	allowed, err := l.users.CanAccessService(r.Context(), uid, target.id)
+	if err != nil {
+		http.Error(w, "Could not check service access.", http.StatusInternalServerError)
+		return false
+	}
+	if !allowed {
+		l.recordLogin(r.Context(), username, target, false)
+		http.Error(w, "This account does not have access to this service.", http.StatusForbidden)
+		return false
+	}
+	return true
 }
 
 func (l *loginServer) startSession(w http.ResponseWriter, r *http.Request, signedIn users.Session) bool {
@@ -300,6 +326,9 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 		http.Error(w, "This sign-in is no longer available. Start again from the service.", http.StatusBadRequest)
 		return
 	}
+	if !l.requireServiceAccess(w, r, signedIn.UserUID, signedIn.Username, target) {
+		return
+	}
 	if newSession != nil {
 		if !newSession() {
 			return
@@ -319,7 +348,7 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 	}
 	// Keep the same subject for each username across upgrades and sign-ins.
 	sum := sha256.Sum256([]byte(signedIn.Username))
-	req.user = identity{base64.RawURLEncoding.EncodeToString(sum[:]), signedIn.Username}
+	req.user = identity{uid: signedIn.UserUID, subject: base64.RawURLEncoding.EncodeToString(sum[:]), username: signedIn.Username}
 	req.authTime = signedIn.AuthTime
 	l.store.approved.Put(req.id, req, codeTTL)
 	ctx := op.ContextWithIssuer(r.Context(), l.issuer)

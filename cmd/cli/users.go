@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -133,6 +134,10 @@ func resetTOTP(ctx context.Context, cmd *cli.Command) error {
 }
 
 func withUsers(ctx context.Context, run func(*users.SQLite) error) error {
+	return withUsersDB(ctx, func(_ *sql.DB, accounts *users.SQLite) error { return run(accounts) })
+}
+
+func withUsersDB(ctx context.Context, run func(*sql.DB, *users.SQLite) error) error {
 	path, err := config.DatabasePath()
 	if err != nil {
 		return err
@@ -146,5 +151,5 @@ func withUsers(ctx context.Context, run func(*users.SQLite) error) error {
 	if err != nil {
 		return fmt.Errorf("initialize users: %w", err)
 	}
-	return run(accounts)
+	return run(db, accounts)
 }
