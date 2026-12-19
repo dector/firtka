@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -19,8 +20,8 @@ type ServiceStore interface {
 	Lookup(ctx context.Context, id string) (services.Service, string, error)
 	List(ctx context.Context) ([]services.Service, error)
 	Get(ctx context.Context, id string) (services.Service, error)
-	Create(ctx context.Context, secret, name, redirectURI string) (string, error)
-	Update(ctx context.Context, id, name, redirectURI string) error
+	Create(ctx context.Context, secret, name string, callbacks services.CallbackConfig) (string, error)
+	Update(ctx context.Context, id, name string, callbacks services.CallbackConfig) error
 	SetActive(ctx context.Context, id string, active, revokeUserInfo bool) error
 	SoftDelete(ctx context.Context, id string, revokeUserInfo bool) error
 	UserInfoVersion(ctx context.Context, id string) (int64, error)
@@ -35,19 +36,39 @@ func (l *loginServer) listServices(w http.ResponseWriter, r *http.Request) {
 	renderServices(w, http.StatusOK, "services", registered)
 }
 
-const (
-	invalidServiceName     = "Enter a valid display name of at most 120 characters."
-	invalidServiceCallback = "Use a loopback callback URL or HTTPS on the issuer's .ts.net host, without credentials or a fragment."
-)
+const invalidServiceName = "Enter a valid display name of at most 120 characters."
 
-type newServiceForm struct {
-	Name     string
-	Callback string
-	Error    string
+type serviceForm struct {
+	services.CallbackConfig
+	NameInput string
+	Error     string
+}
+
+func (f serviceForm) OriginsInput() string         { return strings.Join(f.Origins, "\n") }
+func (f serviceForm) HasOrigin(origin string) bool { return slices.Contains(f.Origins, origin) }
+
+func parseServiceForm(values url.Values) serviceForm {
+	form := serviceForm{NameInput: strings.TrimSpace(values.Get("name"))}
+	for _, line := range strings.Split(values.Get("allowed_origins"), "\n") {
+		if origin := strings.TrimSpace(line); origin != "" && !form.HasOrigin(origin) {
+			form.Origins = append(form.Origins, origin)
+		}
+	}
+	origins, endpoints := values["rule_origin"], values["rule_endpoint"]
+	if len(origins) != len(endpoints) {
+		form.Error = "Each callback rule needs a path and origin selection."
+		return form
+	}
+	for i, endpoint := range endpoints {
+		form.Rules = append(form.Rules, services.CallbackRule{
+			Origin: origins[i], Endpoint: strings.TrimSpace(endpoint),
+		})
+	}
+	return form
 }
 
 func (l *loginServer) showNewService(w http.ResponseWriter, _ *http.Request) {
-	renderServices(w, http.StatusOK, "newService", newServiceForm{})
+	renderServices(w, http.StatusOK, "newService", serviceForm{})
 }
 
 func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
@@ -55,17 +76,17 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid service form.", http.StatusBadRequest)
 		return
 	}
-	form := newServiceForm{
-		Name:     strings.TrimSpace(r.PostForm.Get("name")),
-		Callback: strings.TrimSpace(r.PostForm.Get("redirect_uri")),
-	}
+	form := parseServiceForm(r.PostForm)
 	switch {
-	case form.Name == "":
+	case form.Error != "":
+	case form.NameInput == "":
 		form.Error = "Enter a display name."
-	case !validServiceName(form.Name):
+	case !validServiceName(form.NameInput):
 		form.Error = invalidServiceName
-	case !l.store.validServiceCallback(form.Callback):
-		form.Error = invalidServiceCallback
+	}
+	redirectURIs, err := form.RedirectURIs()
+	if form.Error == "" && err != nil {
+		form.Error = err.Error()
 	}
 	if form.Error != "" {
 		renderServices(w, http.StatusBadRequest, "newService", form)
@@ -73,7 +94,7 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secret := rand.Text()
-	id, err := l.store.services.Create(r.Context(), secret, form.Name, form.Callback)
+	id, err := l.store.services.Create(r.Context(), secret, form.NameInput, form.CallbackConfig)
 	if err != nil {
 		http.Error(w, "Could not create the service.", http.StatusInternalServerError)
 		return
@@ -81,8 +102,9 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 
 	// Render directly so the secret is never part of a URL or available on a later GET.
 	renderServices(w, http.StatusCreated, "serviceCreated", struct {
-		Issuer, ClientID, Secret, Callback string
-	}{Issuer: l.issuer, ClientID: id, Secret: secret, Callback: form.Callback})
+		Issuer, ClientID, Secret string
+		RedirectURIs             []string
+	}{Issuer: l.issuer, ClientID: id, Secret: secret, RedirectURIs: redirectURIs})
 }
 
 func validServiceName(name string) bool {
@@ -91,10 +113,8 @@ func validServiceName(name string) bool {
 
 type serviceDetails struct {
 	services.Service
-	Confirm       string
-	NameInput     string
-	CallbackInput string
-	Error         string
+	Confirm string
+	Form    serviceForm
 }
 
 func (l *loginServer) showService(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +133,7 @@ func (l *loginServer) showService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderServices(w, http.StatusOK, "service", serviceDetails{
-		Service: service, Confirm: confirm, NameInput: service.Name, CallbackInput: service.RedirectURI,
+		Service: service, Confirm: confirm, Form: serviceForm{NameInput: service.Name, CallbackConfig: service.Callbacks},
 	})
 }
 
@@ -130,11 +150,11 @@ func (l *loginServer) serviceForConsole(w http.ResponseWriter, r *http.Request, 
 	return service, true
 }
 
-func (l *loginServer) invalidServiceEdit(w http.ResponseWriter, r *http.Request, id, name, callback, message string) {
+func (l *loginServer) invalidServiceEdit(w http.ResponseWriter, r *http.Request, id string, form serviceForm) {
 	service, found := l.serviceForConsole(w, r, id)
 	if found {
 		renderServices(w, http.StatusBadRequest, "service", serviceDetails{
-			Service: service, NameInput: name, CallbackInput: callback, Error: message,
+			Service: service, Form: form,
 		})
 	}
 }
@@ -150,17 +170,20 @@ func (l *loginServer) manageService(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PostForm.Get("action") {
 	case "edit":
-		name := strings.TrimSpace(r.PostForm.Get("name"))
-		callback := strings.TrimSpace(r.PostForm.Get("redirect_uri"))
-		if !validServiceName(name) {
-			l.invalidServiceEdit(w, r, id, name, callback, invalidServiceName)
+		form := parseServiceForm(r.PostForm)
+		if form.Error == "" && !validServiceName(form.NameInput) {
+			form.Error = invalidServiceName
+		}
+		if form.Error == "" {
+			if _, err := form.RedirectURIs(); err != nil {
+				form.Error = err.Error()
+			}
+		}
+		if form.Error != "" {
+			l.invalidServiceEdit(w, r, id, form)
 			return
 		}
-		if !l.store.validServiceCallback(callback) {
-			l.invalidServiceEdit(w, r, id, name, callback, invalidServiceCallback)
-			return
-		}
-		err = l.store.services.Update(ctx, id, name, callback)
+		err = l.store.services.Update(ctx, id, form.NameInput, form.CallbackConfig)
 	case "deactivate":
 		err = l.store.services.SetActive(ctx, id, false, revoke)
 	case "reactivate":
@@ -179,6 +202,10 @@ func (l *loginServer) manageService(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not update the service.", http.StatusInternalServerError)
 		return
 	}
+	if r.PostForm.Get("action") == "edit" {
+		http.Redirect(w, r, l.cookiePath+"admin/service?id="+url.QueryEscape(id), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, l.cookiePath+"admin/services", http.StatusSeeOther)
 }
 
@@ -187,9 +214,21 @@ var servicesHTML string
 
 var servicesPages = template.Must(template.New("admin services").Parse(servicesHTML + managementShell))
 
+//go:embed service-callbacks.js
+var serviceCallbacksJS string
+
+func serveServiceCallbacksJS(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	_, _ = w.Write([]byte(serviceCallbacksJS))
+}
+
 func renderServices(w http.ResponseWriter, status int, page string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", styledPageCSP)
+	csp := styledPageCSP
+	if page == "newService" || page == "service" {
+		csp += "; script-src 'self'"
+	}
+	w.Header().Set("Content-Security-Policy", csp)
 	w.WriteHeader(status)
 	_ = servicesPages.ExecuteTemplate(w, page, data)
 }

@@ -6,7 +6,6 @@ import (
 	"crypto/rsa"
 	"crypto/subtle"
 	"errors"
-	"net/url"
 	"slices"
 	"time"
 
@@ -62,15 +61,14 @@ type accessGrant struct {
 }
 
 type storage struct {
-	services   ServiceStore
-	issuerHost string
-	loginPath  string
-	key        *rsa.PrivateKey
-	kid        string
-	pending    ephemeral.Store[authRequest]
-	approved   ephemeral.Store[authRequest]
-	codes      ephemeral.Store[authRequest]
-	access     ephemeral.Store[accessGrant]
+	services  ServiceStore
+	loginPath string
+	key       *rsa.PrivateKey
+	kid       string
+	pending   ephemeral.Store[authRequest]
+	approved  ephemeral.Store[authRequest]
+	codes     ephemeral.Store[authRequest]
+	access    ephemeral.Store[accessGrant]
 }
 
 var _ op.Storage = (*storage)(nil)
@@ -95,7 +93,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, 
 		return nil, errors.New("missing browser binding")
 	}
 	registered, err := s.lookupClient(ctx, req.ClientID)
-	if err != nil || registered.redirectURI != req.RedirectURI {
+	if err != nil || !slices.Contains(registered.redirectURIs, req.RedirectURI) {
 		return nil, unavailableService()
 	}
 	r := authRequest{AuthRequest: *req, id: rand.Text(), browser: browser, signInVersion: registered.signInVersion}
@@ -105,7 +103,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, req *oidc.AuthRequest, 
 
 func (s *storage) clientForRequest(ctx context.Context, req authRequest) (client, bool) {
 	registered, err := s.lookupClient(ctx, req.ClientID)
-	return registered, err == nil && registered.signInVersion == req.signInVersion && registered.redirectURI == req.RedirectURI
+	return registered, err == nil && registered.signInVersion == req.signInVersion && slices.Contains(registered.redirectURIs, req.RedirectURI)
 }
 
 func unavailableService() *oidc.Error {
@@ -171,18 +169,14 @@ func (s *storage) lookupClient(ctx context.Context, id string) (client, error) {
 	if err != nil {
 		return client{}, errors.New("service lookup failed")
 	}
-	if !s.validServiceCallback(service.RedirectURI) {
-		return client{}, errors.New("redirect URI must be loopback or HTTPS on the issuer's .ts.net host")
+	redirectURIs, err := service.Callbacks.RedirectURIs()
+	if err != nil {
+		return client{}, err
 	}
 	return client{
-		id: id, secret: secret, redirectURI: service.RedirectURI, loginPath: s.loginPath,
+		id: id, secret: secret, redirectURIs: redirectURIs, loginPath: s.loginPath,
 		signInVersion: service.SignInVersion, userInfoVersion: service.UserInfoVersion,
 	}, nil
-}
-
-func (s *storage) validServiceCallback(uri string) bool {
-	callback, err := url.Parse(uri)
-	return err == nil && isDemoURL(callback) && (isLoopback(callback.Hostname()) || callback.Host == s.issuerHost)
 }
 
 func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {

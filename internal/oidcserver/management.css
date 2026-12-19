@@ -155,7 +155,7 @@ tbody tr:hover { background: var(--surface-low); }
 .service-heading { overflow-wrap: anywhere; }
 .service-back { justify-self: start; color: var(--muted); text-underline-offset: 3px; }
 .service-back:hover { color: var(--text); }
-.service-form :is(input[type="text"], input[type="url"]) {
+.service-form :is(input[type="text"], textarea, select) {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -167,6 +167,12 @@ tbody tr:hover { background: var(--surface-low); }
   border: 1px solid #49454d;
   border-radius: 8px;
 }
+.callback-rules, .callback-rule { display: grid; gap: 12px; min-width: 0; }
+.callback-rules { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.callback-rule { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.callback-rules .service-button { justify-self: start; }
+.callback-rules .service-button[hidden] { display: none; }
+.callback-rules .service-button:disabled { opacity: .5; cursor: default; }
 .service-option { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .service-option label { display: flex; align-items: baseline; gap: 8px; }
 .service-option p { margin-top: 4px; }

@@ -57,7 +57,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
-	s := &storage{services: services, issuerHost: public.Host, loginPath: loginPath, key: key, kid: rand.Text()}
+	s := &storage{services: services, loginPath: loginPath, key: key, kid: rand.Text()}
 	var cryptoKey [32]byte
 	rand.Read(cryptoKey[:])
 	cfg := &op.Config{
@@ -84,6 +84,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	mux.HandleFunc("POST /admin/services", login.adminOnly(login.manageService))
 	mux.HandleFunc("GET /admin/new-service", login.adminOnly(login.showNewService))
 	mux.HandleFunc("POST /admin/new-service", login.adminOnly(login.createService))
+	mux.HandleFunc("GET /admin/service-callbacks.js", login.adminOnly(serveServiceCallbacksJS))
 	mux.HandleFunc("GET /admin/management.css", login.adminOnly(serveManagementCSS))
 	mux.HandleFunc("GET /not-found.css", serveNotFoundCSS)
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {

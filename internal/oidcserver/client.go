@@ -9,12 +9,13 @@ import (
 )
 
 type client struct {
-	id, secret, redirectURI, loginPath string
-	signInVersion, userInfoVersion     int64
+	id, secret, loginPath          string
+	redirectURIs                   []string
+	signInVersion, userInfoVersion int64
 }
 
 func (c client) GetID() string                                          { return c.id }
-func (c client) RedirectURIs() []string                                 { return []string{c.redirectURI} }
+func (c client) RedirectURIs() []string                                 { return c.redirectURIs }
 func (client) PostLogoutRedirectURIs() []string                         { return nil }
 func (client) ApplicationType() op.ApplicationType                      { return op.ApplicationTypeWeb }
 func (client) AuthMethod() oidc.AuthMethod                              { return oidc.AuthMethodBasic }
