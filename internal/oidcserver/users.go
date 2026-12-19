@@ -16,6 +16,10 @@ type UserStore interface {
 	LoginHistory(ctx context.Context, cursor int64, newer bool, limit int) ([]users.LoginEvent, bool, error)
 	IsAdmin(ctx context.Context, uid string) (bool, error)
 	VerifyPassword(ctx context.Context, username string, password []byte) (string, error)
+	InviteAvailable(ctx context.Context, token string) (bool, error)
+	RedeemInvite(ctx context.Context, token, username string, password []byte) (string, error)
+	InviteTOTP(ctx context.Context, uid string) (users.InviteTOTPState, error)
+	CompleteInviteTOTP(ctx context.Context, login users.InviteTOTPLogin, now time.Time) error
 	AdminTOTP(ctx context.Context, uid string) (users.AdminTOTPState, error)
 	StartAdminSession(ctx context.Context, login users.AdminTOTPLogin, now time.Time) error
 	StartSession(ctx context.Context, issuer, uid, oldToken, newToken string, now time.Time) error

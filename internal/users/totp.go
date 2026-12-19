@@ -16,7 +16,7 @@ const (
 )
 
 var (
-	ErrTOTPStale       = errors.New("admin sign-in is no longer valid")
+	ErrTOTPStale       = errors.New("sign-in is no longer valid")
 	ErrTOTPInvalid     = errors.New("invalid or already used authenticator code")
 	ErrTOTPRateLimited = errors.New("too many authenticator attempts")
 )
@@ -29,7 +29,9 @@ type AdminTOTPState struct {
 func (s *SQLite) AdminTOTP(ctx context.Context, uid string) (state AdminTOTPState, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(t.secret != '', 0), COALESCE(t.generation, 0)
 		FROM global_role_assignments r LEFT JOIN admin_totp t ON t.user_uid = r.user_uid
-		WHERE r.user_uid = ? AND r.role = 'admin'`, uid).Scan(&state.Enrolled, &state.Generation)
+		WHERE r.user_uid = ? AND r.role = 'admin'
+		AND NOT EXISTS (SELECT 1 FROM invited_users WHERE user_uid = r.user_uid AND pending = 1)`,
+		uid).Scan(&state.Enrolled, &state.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrTOTPStale
 	}
@@ -62,7 +64,8 @@ func (s *SQLite) StartAdminSession(ctx context.Context, login AdminTOTPLogin, no
 	var failures int
 	err = tx.QueryRowContext(ctx, `SELECT t.secret, t.generation, t.last_step, t.failures, t.attempt_window_end
 		FROM admin_totp t JOIN global_role_assignments r ON r.user_uid = t.user_uid
-		WHERE t.user_uid = ? AND r.role = 'admin'`, uid).
+		WHERE t.user_uid = ? AND r.role = 'admin'
+		AND NOT EXISTS (SELECT 1 FROM invited_users WHERE user_uid = t.user_uid AND pending = 1)`, uid).
 		Scan(&secret, &generation, &lastStep, &failures, &windowEnd)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrTOTPStale

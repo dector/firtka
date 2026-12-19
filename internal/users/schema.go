@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 3
+	schemaVersion = 4
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -62,6 +62,21 @@ const loginHistorySchema = `
 	);
 `
 
+const inviteSchema = `
+	CREATE TABLE user_invites (
+		token_hash BLOB PRIMARY KEY NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+	CREATE TABLE invited_users (
+		user_uid TEXT PRIMARY KEY NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+		pending INTEGER NOT NULL DEFAULT 1 CHECK (pending IN (0, 1)),
+		secret TEXT NOT NULL DEFAULT '',
+		last_step INTEGER NOT NULL DEFAULT -1,
+		failures INTEGER NOT NULL DEFAULT 0,
+		attempt_window_end INTEGER NOT NULL DEFAULT 0
+	);
+`
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -88,6 +103,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		fallthrough
 	case 2:
 		if _, err := tx.ExecContext(ctx, loginHistorySchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 3:
+		if _, err := tx.ExecContext(ctx, inviteSchema); err != nil {
 			return err
 		}
 	default:

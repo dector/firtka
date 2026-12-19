@@ -36,14 +36,15 @@ var faviconSVG string
 type browserKey struct{}
 
 type loginServer struct {
-	issuer      string
-	loginPath   string
-	cookiePath  string
-	secure      bool
-	provider    *op.Provider
-	store       *storage
-	users       UserStore
-	adminLogins ephemeral.Store[adminLogin]
+	issuer       string
+	loginPath    string
+	cookiePath   string
+	secure       bool
+	provider     *op.Provider
+	store        *storage
+	users        UserStore
+	adminLogins  ephemeral.Store[adminLogin]
+	inviteLogins ephemeral.Store[inviteLogin]
 }
 
 func New(issuer string, services ServiceStore, users UserStore) (http.Handler, error) {
@@ -94,6 +95,8 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	})
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
+	mux.HandleFunc("GET /invite", login.showInvite)
+	mux.HandleFunc("POST /invite", login.submitInvite)
 	mux.HandleFunc("GET /login.css", serveLoginCSS)
 	mux.HandleFunc("GET /login.js", serveLoginJS)
 	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
@@ -176,6 +179,10 @@ func allowLoginCallback(w http.ResponseWriter, req authRequest) {
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if !query.Has("id") {
+		if query.Has("invite-totp") {
+			l.showInviteTOTP(w, r)
+			return
+		}
 		if query.Has("totp") {
 			l.showAdminTOTP(w, r)
 			return
@@ -196,7 +203,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if found && (req.MaxAge == nil || now.Sub(existing.AuthTime) < time.Duration(*req.MaxAge)*time.Second) {
-			l.finish(w, r, req.id, existing, false)
+			l.finish(w, r, req.id, existing, nil)
 			return
 		}
 	}
@@ -213,6 +220,10 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid login form", http.StatusBadRequest)
+		return
+	}
+	if r.PostForm.Has("invite-totp") {
+		l.submitInviteTOTP(w, r)
 		return
 	}
 	if !r.PostForm.Has("id") && r.PostForm.Has("totp") {
@@ -251,8 +262,17 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if form.ID != "" {
+		state, err := l.users.InviteTOTP(r.Context(), uid)
+		if err != nil {
+			http.Error(w, "Could not check authenticator setup.", http.StatusInternalServerError)
+			return
+		}
+		if state.Invited {
+			l.beginInviteTOTP(w, r, uid, form.Username, form.ID, state.Enrolled)
+			return
+		}
 		signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}
-		l.finish(w, r, form.ID, signedIn, true)
+		l.finish(w, r, form.ID, signedIn, func() bool { return l.startSession(w, r, signedIn) })
 		return
 	}
 	l.beginAdminTOTP(w, r, uid, form.Username, form.Next)
@@ -269,7 +289,7 @@ func (l *loginServer) startSession(w http.ResponseWriter, r *http.Request, signe
 	return true
 }
 
-func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn users.Session, newSession bool) {
+func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn users.Session, newSession func() bool) {
 	req, ok := l.store.pending.Take(id)
 	if !ok {
 		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
@@ -280,8 +300,8 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 		http.Error(w, "This sign-in is no longer available. Start again from the service.", http.StatusBadRequest)
 		return
 	}
-	if newSession {
-		if !l.startSession(w, r, signedIn) {
+	if newSession != nil {
+		if !newSession() {
 			return
 		}
 		l.recordLogin(r.Context(), signedIn.Username, target, true)

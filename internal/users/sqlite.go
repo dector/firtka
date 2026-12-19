@@ -28,15 +28,25 @@ func New(ctx context.Context, db *sql.DB) (*SQLite, error) {
 	return &SQLite{db: db, dummyHash: dummy}, nil
 }
 
-func (s *SQLite) Add(ctx context.Context, username string, password []byte) error {
-	username = strings.TrimSpace(username)
+var (
+	ErrUsernameEmpty  = errors.New("username must not be empty")
+	ErrPasswordLength = errors.New("password must be 12 to 72 bytes")
+	ErrUsernameTaken  = errors.New("username already exists")
+)
+
+func accountPasswordHash(username string, password []byte) ([]byte, error) {
 	if username == "" {
-		return errors.New("username must not be empty")
+		return nil, ErrUsernameEmpty
 	}
 	if len(password) < 12 || len(password) > 72 {
-		return errors.New("password must be 12 to 72 bytes")
+		return nil, ErrPasswordLength
 	}
-	hash, err := bcrypt.GenerateFromPassword(password, passwordCost)
+	return bcrypt.GenerateFromPassword(password, passwordCost)
+}
+
+func (s *SQLite) Add(ctx context.Context, username string, password []byte) error {
+	username = strings.TrimSpace(username)
+	hash, err := accountPasswordHash(username, password)
 	if err != nil {
 		return err
 	}
@@ -44,13 +54,19 @@ func (s *SQLite) Add(ctx context.Context, username string, password []byte) erro
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO users (uid, username, password_hash) VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`, uid, username, hash)
+	return insertUser(ctx, s.db, uid, username, hash)
+}
+
+func insertUser(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, uid, username string, hash []byte) error {
+	result, err := db.ExecContext(ctx, `INSERT INTO users (uid, username, password_hash) VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`, uid, username, hash)
 	if err != nil {
 		return err
 	}
 	added, err := result.RowsAffected()
 	if err == nil && added == 0 {
-		return errors.New("username already exists")
+		return ErrUsernameTaken
 	}
 	return err
 }

@@ -30,8 +30,10 @@ type adminLogin struct {
 }
 
 type totpForm struct {
-	Secret string
-	QR     template.URL
+	Secret     string
+	QR         template.URL
+	Invite     bool
+	Onboarding bool
 }
 
 func (l *loginServer) beginAdminTOTP(w http.ResponseWriter, r *http.Request, uid, username, next string) {
@@ -116,8 +118,12 @@ func (l *loginServer) expiredAdminLogin(w http.ResponseWriter, next string) {
 }
 
 func (l *loginServer) renderAdminTOTP(w http.ResponseWriter, login adminLogin, message string, status int) {
+	l.renderLogin(w, loginForm{Username: login.username, TOTP: newTOTPForm(login.setupKey), Message: message}, status)
+}
+
+func newTOTPForm(key *otp.Key) *totpForm {
 	form := &totpForm{}
-	if key := login.setupKey; key != nil {
+	if key != nil {
 		form.Secret = key.Secret()
 		if image, err := key.Image(224, 224); err == nil {
 			var buf bytes.Buffer
@@ -126,5 +132,5 @@ func (l *loginServer) renderAdminTOTP(w http.ResponseWriter, login adminLogin, m
 			}
 		}
 	}
-	l.renderLogin(w, loginForm{Username: login.username, TOTP: form, Message: message}, status)
+	return form
 }

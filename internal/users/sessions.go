@@ -33,6 +33,13 @@ func (s *SQLite) StartSession(ctx context.Context, issuer, uid, oldToken, newTok
 		return err
 	}
 	defer tx.Rollback()
+	var invited bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM invited_users WHERE user_uid = ?)`, uid).Scan(&invited); err != nil {
+		return err
+	}
+	if invited {
+		return ErrTOTPStale
+	}
 	if err := insertSession(ctx, tx, issuer, uid, oldToken, newToken, now, false); err != nil {
 		return err
 	}

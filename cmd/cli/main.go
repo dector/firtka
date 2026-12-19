@@ -25,6 +25,10 @@ func main() {
 					Usage: "Manage user accounts",
 					Commands: []*cli.Command{
 						{Name: "add", Usage: "Create a user account", ArgsUsage: "USERNAME", Action: addUser},
+						{
+							Name: "invite", Usage: "Print a one-time user invite link valid for 3 days", Action: inviteUser,
+							Flags: []cli.Flag{&cli.StringFlag{Name: "issuer", Usage: "Override the public Firtka issuer URL"}},
+						},
 						{Name: "lookup", Usage: "Print a user's UID", ArgsUsage: "USERNAME", Action: lookupUser},
 						{Name: "grant-admin", Usage: "Grant global admin to a UID", ArgsUsage: "UID", Action: setAdmin(true)},
 						{Name: "revoke-admin", Usage: "Revoke global admin from a UID", ArgsUsage: "UID", Action: setAdmin(false)},

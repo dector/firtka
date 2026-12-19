@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 
@@ -50,6 +51,35 @@ func addUser(ctx context.Context, cmd *cli.Command) error {
 		}
 		fmt.Fprintf(cmd.Writer, "Added user %q.\n", username)
 		return nil
+	})
+}
+
+func inviteUser(ctx context.Context, cmd *cli.Command) error {
+	if cmd.Args().Len() != 0 {
+		return errors.New("usage: firtka ctl users invite [--issuer URL]")
+	}
+	issuer := cmd.String("issuer")
+	if issuer == "" {
+		cfg, err := config.Resolve()
+		if err != nil {
+			return err
+		}
+		issuer = cfg.Issuer()
+	}
+	link, err := url.Parse(issuer)
+	if err != nil || link.Hostname() == "" || (link.Scheme != "http" && link.Scheme != "https") ||
+		link.User != nil || link.RawQuery != "" || link.ForceQuery || link.Fragment != "" {
+		return errors.New("issuer must be an HTTP(S) URL without credentials, query, or fragment")
+	}
+	link.Path = strings.TrimSuffix(link.Path, "/") + "/invite"
+	return withUsers(ctx, func(accounts *users.SQLite) error {
+		token, err := accounts.CreateInvite(ctx)
+		if err != nil {
+			return fmt.Errorf("create user invite: %w", err)
+		}
+		link.RawQuery = url.Values{"token": {token}}.Encode()
+		_, err = fmt.Fprintln(cmd.Writer, link.String())
+		return err
 	})
 }
 
