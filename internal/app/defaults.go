@@ -9,10 +9,5 @@ const (
 )
 
 func NewWithDefaults() *AppCfg {
-	return &AppCfg{
-		Port:         18080,
-		ClientID:     "basic",
-		ClientSecret: "basic-demo-only",
-		RedirectURI:  DemoServiceURL + "/callback",
-	}
+	return &AppCfg{Port: 18080}
 }

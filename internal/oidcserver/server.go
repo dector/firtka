@@ -26,6 +26,7 @@ const (
 	browserCookie = "firtka_browser"
 	sessionCookie = "firtka_session"
 	sessionTTL    = 8 * time.Hour
+	pageCSP       = "default-src 'none'; frame-ancestors 'none'; form-action 'self'"
 )
 
 type browserKey struct{}
@@ -46,17 +47,10 @@ type loginServer struct {
 	sessions   ephemeral.Store[session]
 }
 
-func New(issuer, clientID, clientSecret, redirectURI string, users UserStore) (http.Handler, error) {
-	if clientID == "" || clientSecret == "" {
-		return nil, errors.New("client ID and secret must not be empty")
-	}
+func New(issuer string, services ServiceStore, users UserStore) (http.Handler, error) {
 	public, err := url.Parse(issuer)
 	if err != nil || !isDemoURL(public) {
 		return nil, errors.New("issuer must be a loopback URL or an HTTPS .ts.net URL")
-	}
-	callback, err := url.Parse(redirectURI)
-	if err != nil || !isDemoURL(callback) || (!isLoopback(callback.Hostname()) && callback.Host != public.Host) {
-		return nil, errors.New("redirect URI must be loopback or HTTPS on the issuer's .ts.net host")
 	}
 	prefix := strings.TrimSuffix(public.Path, "/")
 	loginPath := prefix + "/login"
@@ -64,7 +58,7 @@ func New(issuer, clientID, clientSecret, redirectURI string, users UserStore) (h
 	if err != nil {
 		return nil, err
 	}
-	s := &storage{client: client{clientID, clientSecret, redirectURI, loginPath}, key: key, kid: rand.Text()}
+	s := &storage{services: services, issuerHost: public.Host, loginPath: loginPath, key: key, kid: rand.Text()}
 	var cryptoKey [32]byte
 	rand.Read(cryptoKey[:])
 	cfg := &op.Config{
@@ -86,6 +80,7 @@ func New(issuer, clientID, clientSecret, redirectURI string, users UserStore) (h
 		_, _ = w.Write([]byte("Firtka demo issuer. Start sign-in from a registered service.\n"))
 	})
 	mux.HandleFunc("GET /users", login.listUsers)
+	mux.HandleFunc("GET /services", login.listServices)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
 	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
@@ -106,7 +101,7 @@ func New(issuer, clientID, clientSecret, redirectURI string, users UserStore) (h
 		}
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; form-action 'self' "+callback.Scheme+"://"+callback.Host)
+		w.Header().Set("Content-Security-Policy", pageCSP)
 		w.Header().Set("Cache-Control", "no-store")
 		protected.ServeHTTP(w, r)
 	}), nil
@@ -140,6 +135,14 @@ func (l *loginServer) request(r *http.Request, id string) (authRequest, bool) {
 	return req, ok && req.browser == ephemeral.Cookie(r, browserCookie)
 }
 
+// Allow the login form to redirect only to this request's registered callback origin.
+func allowLoginCallback(w http.ResponseWriter, req authRequest) {
+	callback, err := url.Parse(req.GetRedirectURI())
+	if err == nil {
+		w.Header().Set("Content-Security-Policy", pageCSP+" "+callback.Scheme+"://"+callback.Host)
+	}
+}
+
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 	req, ok := l.request(r, r.URL.Query().Get("id"))
 	if !ok {
@@ -158,6 +161,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 		op.AuthRequestError(w, r.WithContext(ctx), req, oidc.ErrLoginRequired(), l.provider)
 		return
 	}
+	allowLoginCallback(w, req)
 	l.renderLogin(w, req.id, req.LoginHint, "", http.StatusOK)
 }
 
@@ -171,6 +175,7 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 		return
 	}
+	allowLoginCallback(w, req)
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	password := r.PostForm.Get("password")
 	switch {

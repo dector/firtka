@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"firtka/internal/app"
@@ -17,14 +18,21 @@ func Resolve() (*app.AppCfg, error) {
 		}
 		cfg.Port = port
 	}
-	for name, field := range map[string]*string{
-		"FIRTKA_CLIENT_ID":     &cfg.ClientID,
-		"FIRTKA_CLIENT_SECRET": &cfg.ClientSecret,
-		"FIRTKA_REDIRECT_URI":  &cfg.RedirectURI,
-	} {
-		if value, ok := os.LookupEnv(name); ok {
-			*field = value
-		}
+	path, err := DatabasePath()
+	if err != nil {
+		return nil, err
 	}
+	cfg.DatabasePath = path
 	return cfg, nil
+}
+
+func DatabasePath() (string, error) {
+	if path := os.Getenv("FIRTKA_DATABASE_PATH"); path != "" {
+		return path, nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("locate default Firtka database: %w", err)
+	}
+	return filepath.Join(dir, "firtka", "firtka.db"), nil
 }

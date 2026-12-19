@@ -40,16 +40,17 @@ type service struct {
 	sessions    ephemeral.Store[serviceUser]
 }
 
-func newService(ctx context.Context, provider *oidc.Provider, cfg *app.AppCfg, origin *url.URL, backchannel *http.Client) *service {
+func newService(ctx context.Context, provider *oidc.Provider, origin *url.URL, backchannel *http.Client) *service {
+	const clientID, clientSecret = "basic", "basic-demo-only"
 	endpoint := provider.Endpoint()
 	endpoint.AuthStyle = oauth2.AuthStyleInHeader
 	return &service{
 		origin:      origin,
 		backchannel: backchannel,
 		provider:    provider,
-		verifier:    provider.VerifierContext(ctx, &oidc.Config{ClientID: cfg.ClientID}),
+		verifier:    provider.VerifierContext(ctx, &oidc.Config{ClientID: clientID}),
 		oauth: oauth2.Config{
-			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: cfg.RedirectURI,
+			ClientID: clientID, ClientSecret: clientSecret, RedirectURL: origin.String() + "/callback",
 			Endpoint: endpoint, Scopes: []string{oidc.ScopeOpenID, "profile"},
 		},
 	}

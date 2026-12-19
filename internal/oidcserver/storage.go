@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/subtle"
 	"errors"
+	"net/url"
 	"slices"
 	"time"
 
@@ -58,13 +59,15 @@ type accessGrant struct {
 }
 
 type storage struct {
-	client   client
-	key      *rsa.PrivateKey
-	kid      string
-	pending  ephemeral.Store[authRequest]
-	approved ephemeral.Store[authRequest]
-	codes    ephemeral.Store[authRequest]
-	access   ephemeral.Store[accessGrant]
+	services   ServiceStore
+	issuerHost string
+	loginPath  string
+	key        *rsa.PrivateKey
+	kid        string
+	pending    ephemeral.Store[authRequest]
+	approved   ephemeral.Store[authRequest]
+	codes      ephemeral.Store[authRequest]
+	access     ephemeral.Store[accessGrant]
 }
 
 var _ op.Storage = (*storage)(nil)
@@ -133,15 +136,29 @@ func (s *storage) CreateAccessToken(_ context.Context, request op.TokenRequest) 
 	return id, time.Now().Add(accessTTL), nil
 }
 
-func (s *storage) GetClientByClientID(_ context.Context, id string) (op.Client, error) {
-	if id != s.client.id {
-		return nil, errors.New("unknown client")
+func (s *storage) lookupClient(ctx context.Context, id string) (client, error) {
+	service, secret, err := s.services.Lookup(ctx, id)
+	if err != nil {
+		return client{}, errors.New("service lookup failed")
 	}
-	return s.client, nil
+	callback, err := url.Parse(service.RedirectURI)
+	if err != nil || !isDemoURL(callback) || (!isLoopback(callback.Hostname()) && callback.Host != s.issuerHost) {
+		return client{}, errors.New("redirect URI must be loopback or HTTPS on the issuer's .ts.net host")
+	}
+	return client{id, secret, service.RedirectURI, s.loginPath}, nil
 }
 
-func (s *storage) AuthorizeClientIDSecret(_ context.Context, id, secret string) error {
-	if id != s.client.id || subtle.ConstantTimeCompare([]byte(secret), []byte(s.client.secret)) != 1 {
+func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {
+	registered, err := s.lookupClient(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return registered, nil
+}
+
+func (s *storage) AuthorizeClientIDSecret(ctx context.Context, id, secret string) error {
+	registered, err := s.lookupClient(ctx, id)
+	if err != nil || subtle.ConstantTimeCompare([]byte(secret), []byte(registered.secret)) != 1 {
 		return errors.New("invalid client credentials")
 	}
 	return nil

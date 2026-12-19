@@ -17,6 +17,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"firtka/internal/app"
+	"firtka/internal/app/config"
 )
 
 func main() {
@@ -31,7 +32,10 @@ func main() {
 }
 
 func run(ctx context.Context, useTailscale bool, httpsPort int) error {
-	cfg := app.NewWithDefaults()
+	cfg, err := config.Resolve()
+	if err != nil {
+		return err
+	}
 	origin, err := url.Parse(app.DemoServiceURL)
 	if err != nil {
 		return err
@@ -44,7 +48,6 @@ func run(ctx context.Context, useTailscale bool, httpsPort int) error {
 			return err
 		}
 		cfg.IssuerURL = origin.String() + issuerPrefix
-		cfg.RedirectURI = origin.String() + "/callback"
 		backchannel = &http.Client{Transport: issuerTransport{origin, cfg.Addr()}, Timeout: 5 * time.Second}
 		proxy = issuerProxy(cfg)
 	}
@@ -74,7 +77,7 @@ func run(ctx context.Context, useTailscale bool, httpsPort int) error {
 		return err
 	}
 	server := &http.Server{
-		Handler: newService(discoveryCtx, provider, cfg, origin, backchannel).handler(proxy), ReadHeaderTimeout: 5 * time.Second,
+		Handler: newService(discoveryCtx, provider, origin, backchannel).handler(proxy), ReadHeaderTimeout: 5 * time.Second,
 	}
 	serviceDone := make(chan error, 1)
 	go func() { serviceDone <- server.Serve(listener) }()

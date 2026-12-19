@@ -11,15 +11,14 @@ import (
 	"time"
 
 	"firtka/internal/oidcserver"
+	"firtka/internal/services"
 	"firtka/internal/users"
 )
 
 type AppCfg struct {
 	Port         int
-	ClientID     string
-	ClientSecret string
-	RedirectURI  string
 	IssuerURL    string
+	DatabasePath string
 }
 
 func (cfg *AppCfg) Addr() string { return net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)) }
@@ -36,7 +35,12 @@ func New(cfg *AppCfg) *App { return &App{cfg: *cfg} }
 
 func (a *App) Run(ctx context.Context) error {
 	cfg := a.cfg
-	handler, err := oidcserver.New(cfg.Issuer(), cfg.ClientID, cfg.ClientSecret, cfg.RedirectURI, &users.Memory{})
+	registry, err := services.Open(ctx, cfg.DatabasePath)
+	if err != nil {
+		return fmt.Errorf("open service registry: %w", err)
+	}
+	defer registry.Close()
+	handler, err := oidcserver.New(cfg.Issuer(), registry, &users.Memory{})
 	if err != nil {
 		return fmt.Errorf("configure OIDC provider: %w", err)
 	}
