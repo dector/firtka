@@ -23,12 +23,12 @@ func main() {
 				Commands: []*cli.Command{{
 					Name:  "users",
 					Usage: "Manage user accounts",
-					Commands: []*cli.Command{{
-						Name:      "add",
-						Usage:     "Create a user account",
-						ArgsUsage: "USERNAME",
-						Action:    addUser,
-					}},
+					Commands: []*cli.Command{
+						{Name: "add", Usage: "Create a user account", ArgsUsage: "USERNAME", Action: addUser},
+						{Name: "lookup", Usage: "Print a user's UID", ArgsUsage: "USERNAME", Action: lookupUser},
+						{Name: "grant-admin", Usage: "Grant global admin to a UID", ArgsUsage: "UID", Action: setAdmin(true)},
+						{Name: "revoke-admin", Usage: "Revoke global admin from a UID", ArgsUsage: "UID", Action: setAdmin(false)},
+					},
 				}},
 			},
 		},

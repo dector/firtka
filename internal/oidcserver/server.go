@@ -183,16 +183,16 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		l.renderLogin(w, req.id, username, "Enter a username and password.", http.StatusBadRequest)
 		return
 	}
-	valid, err := l.users.VerifyPassword(r.Context(), username, []byte(password))
+	uid, err := l.users.VerifyPassword(r.Context(), username, []byte(password))
 	if err != nil {
 		http.Error(w, "Could not verify credentials.", http.StatusInternalServerError)
 		return
 	}
-	if !valid {
+	if uid == "" {
 		l.renderLogin(w, req.id, username, "Invalid username or password.", http.StatusUnauthorized)
 		return
 	}
-	l.finish(w, r, req.id, users.Session{Username: username, AuthTime: time.Now().Truncate(time.Second)}, true)
+	l.finish(w, r, req.id, users.Session{UserUID: uid, Username: username, AuthTime: time.Now().Truncate(time.Second)}, true)
 }
 
 func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn users.Session, newSession bool) {
@@ -204,7 +204,7 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 	oldToken := ephemeral.Cookie(r, sessionCookie)
 	if newSession {
 		token := rand.Text()
-		if err := l.users.StartSession(r.Context(), l.issuer, signedIn.Username, oldToken, token, signedIn.AuthTime); err != nil {
+		if err := l.users.StartSession(r.Context(), l.issuer, signedIn.UserUID, oldToken, token, signedIn.AuthTime); err != nil {
 			http.Error(w, "Could not start the sign-in session.", http.StatusInternalServerError)
 			return
 		}

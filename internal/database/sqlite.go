@@ -25,7 +25,10 @@ func Open(path string) (*sql.DB, error) {
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	options := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)"}}
+	options := url.Values{
+		"_pragma": {"busy_timeout(5000)", "foreign_keys(1)"},
+		"_txlock": {"immediate"},
+	}
 	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: options.Encode()}
 	return sql.Open("sqlite", dsn.String())
 }

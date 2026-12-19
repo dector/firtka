@@ -17,23 +17,7 @@ type SQLite struct {
 }
 
 func New(ctx context.Context, db *sql.DB) (*SQLite, error) {
-	if _, err := db.ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS users (
-			username TEXT PRIMARY KEY NOT NULL,
-			password_hash BLOB NOT NULL
-		);
-		CREATE TABLE IF NOT EXISTS sessions (
-			id INTEGER PRIMARY KEY,
-			issuer TEXT NOT NULL,
-			username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
-			auth_time INTEGER NOT NULL,
-			expires_at INTEGER NOT NULL,
-			current_hash BLOB UNIQUE NOT NULL,
-			previous_hash BLOB UNIQUE,
-			previous_expires_at INTEGER
-		);
-		CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
-	`); err != nil {
+	if err := migrate(ctx, db); err != nil {
 		return nil, err
 	}
 	// Use the same password verification cost for unknown usernames.
@@ -56,7 +40,11 @@ func (s *SQLite) Add(ctx context.Context, username string, password []byte) erro
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO users (username, password_hash) VALUES (?, ?) ON CONFLICT(username) DO NOTHING`, username, hash)
+	uid, err := newUID()
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO users (uid, username, password_hash) VALUES (?, ?, ?) ON CONFLICT(username) DO NOTHING`, uid, username, hash)
 	if err != nil {
 		return err
 	}
@@ -67,24 +55,29 @@ func (s *SQLite) Add(ctx context.Context, username string, password []byte) erro
 	return err
 }
 
-func (s *SQLite) VerifyPassword(ctx context.Context, username string, password []byte) (bool, error) {
+// VerifyPassword returns the user's UID, or an empty string for invalid credentials.
+func (s *SQLite) VerifyPassword(ctx context.Context, username string, password []byte) (string, error) {
 	if len(password) > 72 {
-		return false, nil
+		return "", nil
 	}
+	var uid string
 	var hash []byte
-	err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE username = ?`, username).Scan(&hash)
+	err := s.db.QueryRowContext(ctx, `SELECT uid, password_hash FROM users WHERE username = ?`, username).Scan(&uid, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, password)
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	err = bcrypt.CompareHashAndPassword(hash, password)
 	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
-		return false, nil
+		return "", nil
 	}
-	return err == nil, err
+	if err != nil {
+		return "", err
+	}
+	return uid, nil
 }
 
 func (s *SQLite) List(ctx context.Context) ([]string, error) {

@@ -14,6 +14,7 @@ const (
 )
 
 type Session struct {
+	UserUID   string
 	Username  string
 	AuthTime  time.Time
 	ExpiresAt time.Time
@@ -25,7 +26,7 @@ func sessionHash(token string) []byte {
 	return sum[:]
 }
 
-func (s *SQLite) StartSession(ctx context.Context, issuer, username, oldToken, newToken string, now time.Time) error {
+func (s *SQLite) StartSession(ctx context.Context, issuer, uid, oldToken, newToken string, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -43,8 +44,8 @@ func (s *SQLite) StartSession(ctx context.Context, issuer, username, oldToken, n
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions
-		(issuer, username, auth_time, expires_at, current_hash) VALUES (?, ?, ?, ?, ?)`,
-		issuer, username, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken)); err != nil {
+		(issuer, user_uid, auth_time, expires_at, current_hash) VALUES (?, ?, ?, ?, ?)`,
+		issuer, uid, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -56,11 +57,11 @@ func (s *SQLite) FindSession(ctx context.Context, issuer, token string, now time
 	}
 	hash := sessionHash(token)
 	var authenticated, expires int64
-	err = s.db.QueryRowContext(ctx, `SELECT username, auth_time, expires_at, current_hash = ?
-		FROM sessions WHERE issuer = ? AND expires_at > ? AND
+	err = s.db.QueryRowContext(ctx, `SELECT u.uid, u.username, s.auth_time, s.expires_at, s.current_hash = ?
+		FROM sessions AS s JOIN users AS u ON u.uid = s.user_uid WHERE issuer = ? AND expires_at > ? AND
 		(current_hash = ? OR (previous_hash = ? AND previous_expires_at > ?))`,
 		hash, issuer, now.Unix(), hash, hash, now.Unix()).
-		Scan(&session.Username, &authenticated, &expires, &session.Current)
+		Scan(&session.UserUID, &session.Username, &authenticated, &expires, &session.Current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return session, false, nil
 	}

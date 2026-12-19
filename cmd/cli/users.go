@@ -44,6 +44,51 @@ func addUser(ctx context.Context, cmd *cli.Command) error {
 	if !bytes.Equal(password, confirmation) {
 		return errors.New("passwords do not match")
 	}
+	return withUsers(ctx, func(accounts *users.SQLite) error {
+		if err := accounts.Add(ctx, username, password); err != nil {
+			return fmt.Errorf("add user: %w", err)
+		}
+		fmt.Fprintf(cmd.Writer, "Added user %q.\n", username)
+		return nil
+	})
+}
+
+func lookupUser(ctx context.Context, cmd *cli.Command) error {
+	username := strings.TrimSpace(cmd.Args().First())
+	if cmd.Args().Len() != 1 || username == "" {
+		return errors.New("usage: firtka ctl users lookup USERNAME")
+	}
+	return withUsers(ctx, func(accounts *users.SQLite) error {
+		uid, err := accounts.LookupUID(ctx, username)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(cmd.Writer, uid)
+		return err
+	})
+}
+
+func setAdmin(grant bool) cli.ActionFunc {
+	return func(ctx context.Context, cmd *cli.Command) error {
+		uid := strings.TrimSpace(cmd.Args().First())
+		if cmd.Args().Len() != 1 || uid == "" {
+			return fmt.Errorf("usage: firtka ctl users %s UID", cmd.Name)
+		}
+		return withUsers(ctx, func(accounts *users.SQLite) error {
+			if err := accounts.SetAdmin(ctx, uid, grant); err != nil {
+				return err
+			}
+			action := "revoked from"
+			if grant {
+				action = "granted to"
+			}
+			_, err := fmt.Fprintf(cmd.Writer, "Global admin %s %s.\n", action, uid)
+			return err
+		})
+	}
+}
+
+func withUsers(ctx context.Context, run func(*users.SQLite) error) error {
 	path, err := config.DatabasePath()
 	if err != nil {
 		return err
@@ -57,9 +102,5 @@ func addUser(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return fmt.Errorf("initialize users: %w", err)
 	}
-	if err := accounts.Add(ctx, username, password); err != nil {
-		return fmt.Errorf("add user: %w", err)
-	}
-	fmt.Fprintf(cmd.Writer, "Added user %q.\n", username)
-	return nil
+	return run(accounts)
 }
