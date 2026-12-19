@@ -17,6 +17,7 @@ import (
 
 	"firtka/internal/app"
 	"firtka/internal/ephemeral"
+	"firtka/internal/webui"
 )
 
 const (
@@ -175,15 +176,28 @@ func (s *service) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 var mePage = template.Must(template.New("me").Parse(`<!doctype html>
-<meta charset="utf-8">
-<title>Basic service: /me</title>
-<h1>Basic service: /me</h1>
-{{if .}}
-<p>Signed in as <strong>{{.Username}}</strong>.</p>
-<dl><dt>Firtka issuer</dt><dd>{{.Issuer}}</dd><dt>Firtka user ID</dt><dd>{{.Subject}}</dd></dl>
-<form method="post" action="/logout"><button>Clear this service session</button></form>
-<p>Firtka stays signed in. Log in again to see single sign-on.</p>
-{{else}}
-<p>You are not signed in to this service.</p>
-<a href="/login">Log in with Firtka</a>
-{{end}}`))
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Basic service: /me</title>
+  ` + webui.DarkHead + `
+</head>
+<body>
+<main>
+  <p class="eyebrow">Firtka · Sample service</p>
+  <h1>Basic service: /me</h1>
+  {{if .}}
+  <p>Signed in as <strong>{{.Username}}</strong>.</p>
+  <dl>
+    <dt>Firtka issuer</dt><dd>{{.Issuer}}</dd>
+    <dt>Firtka user ID</dt><dd>{{.Subject}}</dd>
+  </dl>
+  <form method="post" action="/logout"><button class="button" type="submit">Clear this service session</button></form>
+  <p class="muted">Firtka stays signed in. Log in again to see single sign-on.</p>
+  {{else}}
+  <p class="muted">You are not signed in to this service.</p>
+  <a class="button" href="/login">Log in with Firtka</a>
+  {{end}}
+</main>
+</body>
+</html>`))

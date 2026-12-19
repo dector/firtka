@@ -19,6 +19,7 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"firtka/internal/ephemeral"
+	"firtka/internal/webui"
 )
 
 const (
@@ -201,17 +202,29 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 }
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
-<meta charset="utf-8">
-<title>Log in to Firtka</title>
-<h1>Log in to Firtka</h1>
-<p>Local demo. Do not enter a real password.</p>
-{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
-<form method="post" action="{{.Path}}">
-  <input type="hidden" name="id" value="{{.ID}}">
-  <p><label>Username <input name="username" value="{{.Username}}" autocomplete="off" required></label></p>
-  <p><label>Password <input name="password" type="password" autocomplete="off" required></label></p>
-  <button>Log in</button>
-</form>`))
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Log in to Firtka</title>
+  ` + webui.DarkHead + `
+</head>
+<body>
+<main>
+  <p class="eyebrow">Firtka · Identity provider</p>
+  <h1>Log in to Firtka</h1>
+  <p class="notice">Local demo. Do not enter a real password.</p>
+  {{if .Message}}<p class="notice" role="alert">{{.Message}}</p>{{end}}
+  <form method="post" action="{{.Path}}">
+    <input type="hidden" name="id" value="{{.ID}}">
+    <p><label for="username">Username</label>
+      <input id="username" name="username" value="{{.Username}}" autocomplete="off" required></p>
+    <p><label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="off" required></p>
+    <button class="button" type="submit">Log in</button>
+  </form>
+</main>
+</body>
+</html>`))
 
 func (l *loginServer) renderLogin(w http.ResponseWriter, id, username, message string, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
