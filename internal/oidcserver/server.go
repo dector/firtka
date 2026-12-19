@@ -21,7 +21,6 @@ import (
 
 	"firtka/internal/ephemeral"
 	"firtka/internal/users"
-	"firtka/internal/webui"
 )
 
 const (
@@ -89,6 +88,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	mux.HandleFunc("GET /services", login.listServices)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
+	mux.HandleFunc("GET /login.css", serveLoginCSS)
 	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
 	mux.Handle("POST "+provider.TokenEndpoint().Relative(), provider)
 	mux.Handle("GET "+provider.KeysEndpoint().Relative(), provider)
@@ -240,33 +240,60 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 	op.AuthResponse(req, l.provider, w, r.WithContext(ctx))
 }
 
+//go:embed login.css
+var loginCSS string
+
+func serveLoginCSS(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	_, _ = w.Write([]byte(loginCSS))
+}
+
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Log in to Firtka</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Sign in to Firtka</title>
   ` + faviconLink + `
-  ` + webui.DarkHead + `
+  <link rel="stylesheet" href="./login.css">
 </head>
 <body>
 <main>
-  <p class="eyebrow">Firtka · Identity provider</p>
-  <h1>Log in to Firtka</h1>
-  {{if .Message}}<p class="notice" role="alert">{{.Message}}</p>{{end}}
-  <form method="post" action="{{.Path}}">
-    <input type="hidden" name="id" value="{{.ID}}">
-    <p><label for="username">Username</label>
-      <input id="username" name="username" value="{{.Username}}" autocomplete="username" required></p>
-    <p><label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required></p>
-    <button class="button" type="submit">Log in</button>
-  </form>
+  <header class="brand">
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M7 10l2 2 4.5-4.5" stroke="currentColor" stroke-width="1.5"/>
+    </svg>
+    Firtka <span class="protocol">OAuth2</span>
+  </header>
+  <section class="card" aria-labelledby="login-heading">
+    <div>
+      <h1 id="login-heading">Sign in</h1>
+      <p class="description">Enter your Firtka username and password.</p>
+    </div>
+    <form method="post" action="{{.Path}}">
+      <input type="hidden" name="id" value="{{.ID}}">
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" value="{{.Username}}" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      {{if .Message}}<p class="notice" role="alert">{{.Message}}</p>{{end}}
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+  <footer>OIDC / RFC 6749</footer>
 </main>
 </body>
 </html>`))
 
 func (l *loginServer) renderLogin(w http.ResponseWriter, id, username, message string, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; style-src 'self'")
 	w.WriteHeader(status)
 	_ = loginPage.Execute(w, struct{ Path, ID, Username, Message string }{l.loginPath, id, username, message})
 }
