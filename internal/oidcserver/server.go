@@ -8,7 +8,6 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"errors"
-	"html/template"
 	"net"
 	"net/http"
 	"net/url"
@@ -77,18 +76,22 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 		cookiePath: prefix + "/", secure: public.Scheme == "https",
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", login.adminOnly("users", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, login.cookiePath+"users", http.StatusSeeOther)
+	}))
 	mux.HandleFunc("GET /", login.notFound)
 	mux.HandleFunc("GET /not-found.css", serveNotFoundCSS)
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		_, _ = w.Write([]byte(faviconSVG))
 	})
-	mux.HandleFunc("GET /users", login.adminOnly(login.listUsers))
-	mux.HandleFunc("GET /services", login.adminOnly(login.listServices))
+	mux.HandleFunc("GET /users", login.adminOnly("users", login.listUsers))
+	mux.HandleFunc("GET /services", login.adminOnly("services", login.listServices))
 	mux.HandleFunc("GET /management.css", serveManagementCSS)
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
 	mux.HandleFunc("GET /login.css", serveLoginCSS)
+	mux.HandleFunc("GET /login.js", serveLoginJS)
 	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
 	mux.Handle("POST "+provider.TokenEndpoint().Relative(), provider)
 	mux.Handle("GET "+provider.KeysEndpoint().Relative(), provider)
@@ -99,10 +102,15 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	if prefix != "" {
 		mounted := http.StripPrefix(prefix, mux)
 		routes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-				r.URL.Path != prefix && !strings.HasPrefix(r.URL.Path, login.cookiePath) {
-				login.notFound(w, r)
-				return
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				if r.URL.Path == prefix {
+					http.Redirect(w, r, login.cookiePath, http.StatusPermanentRedirect)
+					return
+				}
+				if !strings.HasPrefix(r.URL.Path, login.cookiePath) {
+					login.notFound(w, r)
+					return
+				}
 			}
 			mounted.ServeHTTP(w, r)
 		})
@@ -158,12 +166,12 @@ func allowLoginCallback(w http.ResponseWriter, req authRequest) {
 }
 
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		l.notFound(w, r)
+	query := r.URL.Query()
+	if !query.Has("id") {
+		l.renderLogin(w, loginForm{Next: consolePage(query.Get("next"))}, http.StatusOK)
 		return
 	}
-	req, ok := l.request(r, id)
+	req, ok := l.request(r, query.Get("id"))
 	if !ok {
 		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 		return
@@ -187,7 +195,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowLoginCallback(w, req)
-	l.renderLogin(w, req.id, req.LoginHint, "", http.StatusOK)
+	l.renderLogin(w, loginForm{ID: req.id, Username: req.LoginHint}, http.StatusOK)
 }
 
 func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
@@ -195,28 +203,62 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid login form", http.StatusBadRequest)
 		return
 	}
-	req, ok := l.request(r, r.PostForm.Get("id"))
-	if !ok {
-		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
-		return
+	form := loginForm{Username: strings.TrimSpace(r.PostForm.Get("username"))}
+	if r.PostForm.Has("id") {
+		req, ok := l.request(r, r.PostForm.Get("id"))
+		if !ok {
+			http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
+			return
+		}
+		form.ID = req.id
+		allowLoginCallback(w, req)
+	} else {
+		form.Next = consolePage(r.PostForm.Get("next"))
 	}
-	allowLoginCallback(w, req)
-	username := strings.TrimSpace(r.PostForm.Get("username"))
 	password := r.PostForm.Get("password")
-	if username == "" || password == "" {
-		l.renderLogin(w, req.id, username, "Enter a username and password.", http.StatusBadRequest)
+	if form.Username == "" || password == "" {
+		form.Message = "Enter a username and password."
+		l.renderLogin(w, form, http.StatusBadRequest)
 		return
 	}
-	uid, err := l.users.VerifyPassword(r.Context(), username, []byte(password))
+	uid, err := l.users.VerifyPassword(r.Context(), form.Username, []byte(password))
 	if err != nil {
 		http.Error(w, "Could not verify credentials.", http.StatusInternalServerError)
 		return
 	}
 	if uid == "" {
-		l.renderLogin(w, req.id, username, "Invalid username or password.", http.StatusUnauthorized)
+		form.Message = "Invalid username or password."
+		l.renderLogin(w, form, http.StatusUnauthorized)
 		return
 	}
-	l.finish(w, r, req.id, users.Session{UserUID: uid, Username: username, AuthTime: time.Now().Truncate(time.Second)}, true)
+	signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}
+	if form.ID != "" {
+		l.finish(w, r, form.ID, signedIn, true)
+		return
+	}
+	admin, err := l.users.IsAdmin(r.Context(), uid)
+	if err != nil {
+		http.Error(w, "Could not check permissions.", http.StatusInternalServerError)
+		return
+	}
+	if !admin {
+		l.notFound(w, r)
+		return
+	}
+	if l.startSession(w, r, signedIn) {
+		http.Redirect(w, r, l.cookiePath+form.Next, http.StatusSeeOther)
+	}
+}
+
+func (l *loginServer) startSession(w http.ResponseWriter, r *http.Request, signedIn users.Session) bool {
+	token := rand.Text()
+	oldToken := ephemeral.Cookie(r, sessionCookie)
+	if err := l.users.StartSession(r.Context(), l.issuer, signedIn.UserUID, oldToken, token, signedIn.AuthTime); err != nil {
+		http.Error(w, "Could not start the sign-in session.", http.StatusInternalServerError)
+		return false
+	}
+	ephemeral.SetCookie(w, sessionCookie, token, l.cookiePath, users.SessionLifetime, l.secure)
+	return true
 }
 
 func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn users.Session, newSession bool) {
@@ -225,15 +267,12 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
 		return
 	}
-	oldToken := ephemeral.Cookie(r, sessionCookie)
 	if newSession {
-		token := rand.Text()
-		if err := l.users.StartSession(r.Context(), l.issuer, signedIn.UserUID, oldToken, token, signedIn.AuthTime); err != nil {
-			http.Error(w, "Could not start the sign-in session.", http.StatusInternalServerError)
+		if !l.startSession(w, r, signedIn) {
 			return
 		}
-		ephemeral.SetCookie(w, sessionCookie, token, l.cookiePath, users.SessionLifetime, l.secure)
 	} else if now := time.Now(); signedIn.Current && !signedIn.ExpiresAt.After(now.Add(users.RenewalWindow)) {
+		oldToken := ephemeral.Cookie(r, sessionCookie)
 		token := rand.Text()
 		rotated, err := l.users.RotateSession(r.Context(), l.issuer, oldToken, token, now)
 		if err != nil {
@@ -251,59 +290,4 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 	l.store.approved.Put(req.id, req, codeTTL)
 	ctx := op.ContextWithIssuer(r.Context(), l.issuer)
 	op.AuthResponse(req, l.provider, w, r.WithContext(ctx))
-}
-
-//go:embed login.css
-var loginCSS string
-
-func serveLoginCSS(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	_, _ = w.Write([]byte(loginCSS))
-}
-
-var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Sign in to Firtka</title>
-  ` + faviconLink + `
-  <link rel="stylesheet" href="./login.css">
-</head>
-<body>
-<main>
-  <header class="brand">
-    ` + brandIcon + `
-    Firtka <span class="protocol">OIDC</span>
-  </header>
-  <section class="card" aria-labelledby="login-heading">
-    <div>
-      <h1 id="login-heading">Sign in</h1>
-      <p class="description">Enter your Firtka username and password.</p>
-    </div>
-    <form method="post" action="{{.Path}}">
-      <input type="hidden" name="id" value="{{.ID}}">
-      <div class="field">
-        <label for="username">Username</label>
-        <input id="username" name="username" value="{{.Username}}" autocomplete="username" required>
-      </div>
-      <div class="field">
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
-      </div>
-      {{if .Message}}<p class="notice" role="alert">{{.Message}}</p>{{end}}
-      <button type="submit">Sign in</button>
-    </form>
-  </section>
-  <footer>OIDC / RFC 6749</footer>
-</main>
-</body>
-</html>`))
-
-func (l *loginServer) renderLogin(w http.ResponseWriter, id, username, message string, status int) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; style-src 'self'")
-	w.WriteHeader(status)
-	_ = loginPage.Execute(w, struct{ Path, ID, Username, Message string }{l.loginPath, id, username, message})
 }

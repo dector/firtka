@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Sign in — Firtka OIDC</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./login.css">
+  <script src="./login.js" defer></script>
+</head>
+<body>
+<main>
+  <header class="brand">
+    <img src="./favicon.svg" width="20" height="20" alt="">
+    Firtka <span class="protocol">OIDC</span>
+  </header>
+  <section class="card" aria-labelledby="login-heading">
+    <div>
+      <h1 id="login-heading">Sign in</h1>
+      <p class="description">{{if .ID}}Enter your Firtka username and password to continue to the service.{{else}}Enter your Firtka username and password to access the admin console.{{end}}</p>
+    </div>
+    <form method="post" action="{{.Path}}">
+      {{if .ID}}<input type="hidden" name="id" value="{{.ID}}">
+      {{else}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
+      <div class="field">
+        <label for="username">Username</label>
+        <input id="username" name="username" value="{{.Username}}" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="password-field">
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="password-toggle" id="password-toggle" aria-controls="password" hidden>Show password</button>
+        </div>
+      </div>
+      {{if .Message}}<p class="notice" role="alert">{{.Message}}</p>{{end}}
+      <button class="submit" type="submit">Sign in</button>
+    </form>
+  </section>
+  <footer>OpenID Connect 1.0</footer>
+</main>
+</body>
+</html>

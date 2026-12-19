@@ -8,7 +8,15 @@ import (
 	"firtka/internal/ephemeral"
 )
 
-func (l *loginServer) adminOnly(next http.HandlerFunc) http.HandlerFunc {
+// Console redirects are restricted to known pages, not arbitrary URLs.
+func consolePage(next string) string {
+	if next == "services" {
+		return "services"
+	}
+	return "users"
+}
+
+func (l *loginServer) adminOnly(landing string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		session, found, err := l.users.FindSession(ctx, l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
@@ -17,7 +25,11 @@ func (l *loginServer) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if !found {
-			l.notFound(w, r)
+			target := l.loginPath
+			if landing == "services" {
+				target += "?next=services"
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		admin, err := l.users.IsAdmin(ctx, session.UserUID)

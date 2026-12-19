@@ -42,12 +42,12 @@ main { display: grid; width: min(100%, 400px); gap: 24px; }
 }
 
 h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; }
-.description { margin: 4px 0 0; color: var(--muted); }
+.description { margin: 4px 0 0; color: var(--muted); text-wrap: pretty; }
 form, .field { display: grid; gap: 16px; }
 .field { gap: 4px; }
-label { font-size: 12px; font-weight: 500; }
+label { font-size: 12px; font-weight: 500; letter-spacing: 0.2px; }
 
-input, button {
+input, .submit {
   width: 100%;
   min-height: 40px;
   padding: 8px 16px;
@@ -62,15 +62,32 @@ input {
   font-family: ui-monospace, monospace;
 }
 
-button {
+.password-field { position: relative; }
+.password-field .with-toggle { padding-inline-end: 112px; }
+.password-toggle {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block: 4px;
+  padding-inline: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.password-toggle:hover { background: #2b292d; color: var(--text); }
+
+.submit {
   background: #f59e0b;
   border: 1px solid transparent;
   color: #2a1700;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
-button:hover { background: var(--accent); }
+.submit:hover { background: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .notice {
