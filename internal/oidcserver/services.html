@@ -4,9 +4,12 @@
 <body>
 {{template "header" "services"}}
 <main class="shell">
-  <div>
-    <h1>Services</h1>
-    <p class="description">View and manage the applications that use Firtka to sign in.</p>
+  <div class="service-list-heading">
+    <div>
+      <h1>Services</h1>
+      <p class="description">View and manage the applications that use Firtka to sign in.</p>
+    </div>
+    <a class="service-button is-primary" href="./new-service">New service</a>
   </div>
   {{if .}}
   <ul class="service-list" role="list" aria-label="Registered services">
@@ -28,6 +31,69 @@
     {{end}}
   </ul>
   {{else}}<div class="service-panel"><p class="description">No services are registered.</p></div>{{end}}
+</main>
+{{template "footer"}}
+</body>
+</html>{{end}}
+
+{{define "newService"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" "services"}}</head>
+<body>
+{{template "header" "services"}}
+<main class="shell service-details">
+  <div class="service-heading">
+    <a class="service-back" href="./services">&larr; All services</a>
+    <div>
+      <h1>New service</h1>
+      <p class="description">Register an app to sign in with Firtka. A client secret will be generated for you.</p>
+    </div>
+  </div>
+  <div class="service-panel">
+    {{if .Error}}<p class="service-error" role="alert">{{.Error}}</p>{{end}}
+    <form method="post" action="./new-service" class="service-form">
+      <label>Client ID <input type="text" name="client_id" value="{{.ClientID}}" maxlength="80" autocapitalize="none" spellcheck="false" required aria-describedby="new-client-id-note"></label>
+      <p class="description" id="new-client-id-note">Use letters A–Z, digits, dots, underscores, or hyphens. The client ID cannot be changed later.</p>
+      <label>Display name <input type="text" name="name" value="{{.Name}}" maxlength="120" placeholder="Defaults to the client ID"></label>
+      <label>Callback URL <input type="url" name="redirect_uri" value="{{.Callback}}" required aria-describedby="new-callback-note"></label>
+      <p class="description" id="new-callback-note">Use the app’s exact callback URL. It must be on loopback or use HTTPS on the issuer’s .ts.net host and port.</p>
+      <div class="service-actions">
+        <button class="service-button is-primary" type="submit">Create service</button>
+        <a class="service-button" href="./services">Cancel</a>
+      </div>
+    </form>
+  </div>
+</main>
+{{template "footer"}}
+</body>
+</html>{{end}}
+
+{{define "serviceCreated"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" "services"}}</head>
+<body>
+{{template "header" "services"}}
+<main class="shell service-details">
+  <h1>Service created</h1>
+  <section class="service-panel" aria-labelledby="service-setup">
+    <h2 id="service-setup">Configure your app</h2>
+    <p>Save the client secret now. Firtka won’t show it again after you leave this page.</p>
+    <dl class="service-callback">
+      <dt>Issuer URL</dt>
+      <dd><code>{{.Issuer}}</code></dd>
+      <dt>Client ID</dt>
+      <dd><code>{{.ClientID}}</code></dd>
+      <dt>Client secret</dt>
+      <dd><code>{{.Secret}}</code></dd>
+      <dt>Callback URL</dt>
+      <dd><code>{{.Callback}}</code></dd>
+      <dt>Token endpoint authentication</dt>
+      <dd><code>client_secret_basic</code></dd>
+    </dl>
+    <div class="service-actions">
+      <a class="service-button is-primary" href="./services">Back to services</a>
+    </div>
+  </section>
 </main>
 {{template "footer"}}
 </body>

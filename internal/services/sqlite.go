@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // Service describes a registered OIDC client without exposing its secret.
@@ -17,6 +18,8 @@ type Service struct {
 }
 
 type SQLite struct{ db *sql.DB }
+
+var ErrClientIDTaken = errors.New("client ID is already reserved")
 
 const serviceSchema = `CREATE TABLE IF NOT EXISTS services (
 	client_id TEXT PRIMARY KEY NOT NULL CHECK (client_id <> ''),
@@ -91,6 +94,15 @@ func (s *SQLite) Get(ctx context.Context, id string) (service Service, err error
 		FROM services WHERE client_id = ? AND deleted_at IS NULL`, id).
 		Scan(&service.Name, &service.RedirectURI, &service.Active)
 	return
+}
+
+func (s *SQLite) Create(ctx context.Context, id, secret, name, redirectURI string) error {
+	err := requireService(s.db.ExecContext(ctx, `INSERT INTO services (client_id, client_secret, name, redirect_uri)
+		VALUES (?, ?, ?, ?) ON CONFLICT(client_id) DO NOTHING`, id, secret, name, redirectURI))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrClientIDTaken
+	}
+	return err
 }
 
 func (s *SQLite) Update(ctx context.Context, id, name, redirectURI string) error {

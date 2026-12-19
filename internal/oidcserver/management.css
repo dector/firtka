@@ -103,6 +103,7 @@ tbody tr:hover { background: var(--surface-low); }
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
+.service-list-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .service-list { list-style: none; margin: 0; padding: 0; }
 .service-row {
   display: grid;
