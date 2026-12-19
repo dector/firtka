@@ -46,15 +46,13 @@
     <a class="service-back" href="./services">&larr; All services</a>
     <div>
       <h1>New service</h1>
-      <p class="description">Register an app to sign in with Firtka. A client secret will be generated for you.</p>
+      <p class="description">Register an app to sign in with Firtka. Firtka generates the client ID and secret.</p>
     </div>
   </div>
   <div class="service-panel">
     {{if .Error}}<p class="service-error" role="alert">{{.Error}}</p>{{end}}
     <form method="post" action="./new-service" class="service-form">
-      <label>Client ID <input type="text" name="client_id" value="{{.ClientID}}" maxlength="80" autocapitalize="none" spellcheck="false" required aria-describedby="new-client-id-note"></label>
-      <p class="description" id="new-client-id-note">Use letters A–Z, digits, dots, underscores, or hyphens. The client ID cannot be changed later.</p>
-      <label>Display name <input type="text" name="name" value="{{.Name}}" maxlength="120" placeholder="Defaults to the client ID"></label>
+      <label>Display name <input type="text" name="name" value="{{.Name}}" maxlength="120" required></label>
       <label>Callback URL <input type="url" name="redirect_uri" value="{{.Callback}}" required aria-describedby="new-callback-note"></label>
       <p class="description" id="new-callback-note">Use the app’s exact callback URL. It must be on loopback or use HTTPS on the issuer’s .ts.net host and port.</p>
       <div class="service-actions">

@@ -9,7 +9,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -20,7 +19,7 @@ type ServiceStore interface {
 	Lookup(ctx context.Context, id string) (services.Service, string, error)
 	List(ctx context.Context) ([]services.Service, error)
 	Get(ctx context.Context, id string) (services.Service, error)
-	Create(ctx context.Context, id, secret, name, redirectURI string) error
+	Create(ctx context.Context, secret, name, redirectURI string) (string, error)
 	Update(ctx context.Context, id, name, redirectURI string) error
 	SetActive(ctx context.Context, id string, active, revokeUserInfo bool) error
 	SoftDelete(ctx context.Context, id string, revokeUserInfo bool) error
@@ -41,10 +40,7 @@ const (
 	invalidServiceCallback = "Use a loopback callback URL or HTTPS on the issuer's .ts.net host, without credentials or a fragment."
 )
 
-var serviceClientID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
-
 type newServiceForm struct {
-	ClientID string
 	Name     string
 	Callback string
 	Error    string
@@ -60,13 +56,12 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := newServiceForm{
-		ClientID: strings.TrimSpace(r.PostForm.Get("client_id")),
 		Name:     strings.TrimSpace(r.PostForm.Get("name")),
 		Callback: strings.TrimSpace(r.PostForm.Get("redirect_uri")),
 	}
 	switch {
-	case !serviceClientID.MatchString(form.ClientID):
-		form.Error = "Enter a client ID of 1–80 characters using only letters A–Z, digits, dots, underscores, or hyphens."
+	case form.Name == "":
+		form.Error = "Enter a display name."
 	case !validServiceName(form.Name):
 		form.Error = invalidServiceName
 	case !l.store.validServiceCallback(form.Callback):
@@ -78,12 +73,7 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secret := rand.Text()
-	err := l.store.services.Create(r.Context(), form.ClientID, secret, form.Name, form.Callback)
-	if errors.Is(err, services.ErrClientIDTaken) {
-		form.Error = "This client ID is already in use or reserved by a deleted service. Choose another."
-		renderServices(w, http.StatusConflict, "newService", form)
-		return
-	}
+	id, err := l.store.services.Create(r.Context(), secret, form.Name, form.Callback)
 	if err != nil {
 		http.Error(w, "Could not create the service.", http.StatusInternalServerError)
 		return
@@ -92,7 +82,7 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 	// Render directly so the secret is never part of a URL or available on a later GET.
 	renderServices(w, http.StatusCreated, "serviceCreated", struct {
 		Issuer, ClientID, Secret, Callback string
-	}{Issuer: l.issuer, ClientID: form.ClientID, Secret: secret, Callback: form.Callback})
+	}{Issuer: l.issuer, ClientID: id, Secret: secret, Callback: form.Callback})
 }
 
 func validServiceName(name string) bool {

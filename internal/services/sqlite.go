@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	gonanoid "github.com/matoous/go-nanoid/v2"
 )
 
 // Service describes a registered OIDC client without exposing its secret.
@@ -19,7 +21,10 @@ type Service struct {
 
 type SQLite struct{ db *sql.DB }
 
-var ErrClientIDTaken = errors.New("client ID is already reserved")
+const (
+	clientIDAlphabet = "23456789abcdefghjkmnpqrstuvwxyz"
+	clientIDLength   = 26
+)
 
 const serviceSchema = `CREATE TABLE IF NOT EXISTS services (
 	client_id TEXT PRIMARY KEY NOT NULL CHECK (client_id <> ''),
@@ -96,13 +101,20 @@ func (s *SQLite) Get(ctx context.Context, id string) (service Service, err error
 	return
 }
 
-func (s *SQLite) Create(ctx context.Context, id, secret, name, redirectURI string) error {
-	err := requireService(s.db.ExecContext(ctx, `INSERT INTO services (client_id, client_secret, name, redirect_uri)
-		VALUES (?, ?, ?, ?) ON CONFLICT(client_id) DO NOTHING`, id, secret, name, redirectURI))
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrClientIDTaken
+func (s *SQLite) Create(ctx context.Context, secret, name, redirectURI string) (string, error) {
+	for range 3 {
+		id, err := gonanoid.Generate(clientIDAlphabet, clientIDLength)
+		if err != nil {
+			return "", err
+		}
+		var createdID string
+		err = s.db.QueryRowContext(ctx, `INSERT INTO services (client_id, client_secret, name, redirect_uri)
+			VALUES (?, ?, ?, ?) ON CONFLICT(client_id) DO NOTHING RETURNING client_id`, id, secret, name, redirectURI).Scan(&createdID)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return createdID, err
+		}
 	}
-	return err
+	return "", errors.New("could not generate a unique client ID")
 }
 
 func (s *SQLite) Update(ctx context.Context, id, name, redirectURI string) error {
