@@ -17,7 +17,20 @@ func main() {
 		Usage: "Run the Firtka demo identity server",
 		Commands: []*cli.Command{
 			{Name: "serve", Usage: "Start the loopback-only demo server", Action: serve},
-			{Name: "ctl", Usage: "Manage Firtka (placeholder)", Action: func(_ context.Context, cmd *cli.Command) error { return cli.ShowSubcommandHelp(cmd) }},
+			{
+				Name:  "ctl",
+				Usage: "Manage Firtka",
+				Commands: []*cli.Command{{
+					Name:  "users",
+					Usage: "Manage user accounts",
+					Commands: []*cli.Command{{
+						Name:      "add",
+						Usage:     "Create a user account",
+						ArgsUsage: "USERNAME",
+						Action:    addUser,
+					}},
+				}},
+			},
 		},
 	}
 	if err := cmd.Run(context.Background(), os.Args); err != nil {

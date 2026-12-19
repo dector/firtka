@@ -5,12 +5,17 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"time"
+
+	"firtka/internal/users"
 )
 
-// UserStore records usernames idempotently and lists them in a caller-owned slice.
 type UserStore interface {
-	Record(ctx context.Context, username string) error
 	List(ctx context.Context) ([]string, error)
+	VerifyPassword(ctx context.Context, username string, password []byte) (bool, error)
+	StartSession(ctx context.Context, issuer, username, oldToken, newToken string, now time.Time) error
+	FindSession(ctx context.Context, issuer, token string, now time.Time) (users.Session, bool, error)
+	RotateSession(ctx context.Context, issuer, oldToken, newToken string, now time.Time) (bool, error)
 }
 
 func (l *loginServer) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +47,7 @@ var usersPage = template.Must(template.New("users").Parse(`<!doctype html>
       {{range .}}<tr><td>{{.}}</td></tr>{{end}}
     </tbody>
   </table>
-  {{else}}<p>No users have signed in yet.</p>{{end}}
+  {{else}}<p>No users have been added yet.</p>{{end}}
 </main>
 </body>
 </html>`))

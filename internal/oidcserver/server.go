@@ -19,22 +19,18 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 
 	"firtka/internal/ephemeral"
+	"firtka/internal/users"
 	"firtka/internal/webui"
 )
 
 const (
 	browserCookie = "firtka_browser"
 	sessionCookie = "firtka_session"
-	sessionTTL    = 8 * time.Hour
+	browserTTL    = 8 * time.Hour
 	pageCSP       = "default-src 'none'; frame-ancestors 'none'; form-action 'self'"
 )
 
 type browserKey struct{}
-
-type session struct {
-	user     identity
-	authTime time.Time
-}
 
 type loginServer struct {
 	issuer     string
@@ -44,7 +40,6 @@ type loginServer struct {
 	provider   *op.Provider
 	store      *storage
 	users      UserStore
-	sessions   ephemeral.Store[session]
 }
 
 func New(issuer string, services ServiceStore, users UserStore) (http.Handler, error) {
@@ -124,7 +119,7 @@ func (l *loginServer) authorize(w http.ResponseWriter, r *http.Request) {
 	browser := ephemeral.Cookie(r, browserCookie)
 	if browser == "" {
 		browser = rand.Text()
-		ephemeral.SetCookie(w, browserCookie, browser, l.cookiePath, sessionTTL, l.secure)
+		ephemeral.SetCookie(w, browserCookie, browser, l.cookiePath, browserTTL, l.secure)
 	}
 	ctx := context.WithValue(r.Context(), browserKey{}, browser)
 	l.provider.ServeHTTP(w, r.WithContext(ctx))
@@ -149,11 +144,17 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 		return
 	}
-	existing, ok := l.sessions.Get(ephemeral.Cookie(r, sessionCookie))
-	if ok && (req.MaxAge == nil || uint64(time.Since(existing.authTime)/time.Second) < uint64(*req.MaxAge)) &&
-		!slices.Contains(req.Prompt, oidc.PromptLogin) && !slices.Contains(req.Prompt, oidc.PromptSelectAccount) {
-		l.finish(w, r, req.id, existing, false)
-		return
+	if !slices.Contains(req.Prompt, oidc.PromptLogin) && !slices.Contains(req.Prompt, oidc.PromptSelectAccount) {
+		now := time.Now()
+		existing, found, err := l.users.FindSession(r.Context(), l.issuer, ephemeral.Cookie(r, sessionCookie), now)
+		if err != nil {
+			http.Error(w, "Could not check the sign-in session.", http.StatusInternalServerError)
+			return
+		}
+		if found && (req.MaxAge == nil || now.Sub(existing.AuthTime) < time.Duration(*req.MaxAge)*time.Second) {
+			l.finish(w, r, req.id, existing, false)
+			return
+		}
 	}
 	if slices.Contains(req.Prompt, oidc.PromptNone) {
 		l.store.pending.Take(req.id)
@@ -178,37 +179,51 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 	allowLoginCallback(w, req)
 	username := strings.TrimSpace(r.PostForm.Get("username"))
 	password := r.PostForm.Get("password")
-	switch {
-	case username == "" || password == "":
+	if username == "" || password == "" {
 		l.renderLogin(w, req.id, username, "Enter a username and password.", http.StatusBadRequest)
 		return
-	case password == "404":
-		l.renderLogin(w, req.id, username, "Wrong password.", http.StatusUnauthorized)
+	}
+	valid, err := l.users.VerifyPassword(r.Context(), username, []byte(password))
+	if err != nil {
+		http.Error(w, "Could not verify credentials.", http.StatusInternalServerError)
 		return
 	}
-	// Demo only: the same username yields the same OIDC subject without a user database.
-	sum := sha256.Sum256([]byte(username))
-	signedIn := session{identity{base64.RawURLEncoding.EncodeToString(sum[:]), username}, time.Now()}
-	l.finish(w, r, req.id, signedIn, true)
+	if !valid {
+		l.renderLogin(w, req.id, username, "Invalid username or password.", http.StatusUnauthorized)
+		return
+	}
+	l.finish(w, r, req.id, users.Session{Username: username, AuthTime: time.Now().Truncate(time.Second)}, true)
 }
 
-func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn session, newSession bool) {
+func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, signedIn users.Session, newSession bool) {
 	req, ok := l.store.pending.Take(id)
 	if !ok {
 		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
 		return
 	}
+	oldToken := ephemeral.Cookie(r, sessionCookie)
 	if newSession {
-		if err := l.users.Record(r.Context(), signedIn.user.username); err != nil {
-			http.Error(w, "Could not complete sign-in. Start again from the service.", http.StatusInternalServerError)
+		token := rand.Text()
+		if err := l.users.StartSession(r.Context(), l.issuer, signedIn.Username, oldToken, token, signedIn.AuthTime); err != nil {
+			http.Error(w, "Could not start the sign-in session.", http.StatusInternalServerError)
 			return
 		}
-		l.sessions.Take(ephemeral.Cookie(r, sessionCookie))
-		sessionID := rand.Text()
-		l.sessions.Put(sessionID, signedIn, sessionTTL)
-		ephemeral.SetCookie(w, sessionCookie, sessionID, l.cookiePath, sessionTTL, l.secure)
+		ephemeral.SetCookie(w, sessionCookie, token, l.cookiePath, users.SessionLifetime, l.secure)
+	} else if now := time.Now(); signedIn.Current && !signedIn.ExpiresAt.After(now.Add(users.RenewalWindow)) {
+		token := rand.Text()
+		rotated, err := l.users.RotateSession(r.Context(), l.issuer, oldToken, token, now)
+		if err != nil {
+			http.Error(w, "Could not renew the sign-in session.", http.StatusInternalServerError)
+			return
+		}
+		if rotated {
+			ephemeral.SetCookie(w, sessionCookie, token, l.cookiePath, users.SessionLifetime, l.secure)
+		}
 	}
-	req.user, req.authTime = signedIn.user, signedIn.authTime
+	// Keep the same subject for each username across upgrades and sign-ins.
+	sum := sha256.Sum256([]byte(signedIn.Username))
+	req.user = identity{base64.RawURLEncoding.EncodeToString(sum[:]), signedIn.Username}
+	req.authTime = signedIn.AuthTime
 	l.store.approved.Put(req.id, req, codeTTL)
 	ctx := op.ContextWithIssuer(r.Context(), l.issuer)
 	op.AuthResponse(req, l.provider, w, r.WithContext(ctx))
@@ -225,14 +240,13 @@ var loginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <main>
   <p class="eyebrow">Firtka · Identity provider</p>
   <h1>Log in to Firtka</h1>
-  <p class="notice">Local demo. Do not enter a real password.</p>
   {{if .Message}}<p class="notice" role="alert">{{.Message}}</p>{{end}}
   <form method="post" action="{{.Path}}">
     <input type="hidden" name="id" value="{{.ID}}">
     <p><label for="username">Username</label>
-      <input id="username" name="username" value="{{.Username}}" autocomplete="off" required></p>
+      <input id="username" name="username" value="{{.Username}}" autocomplete="username" required></p>
     <p><label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="off" required></p>
+      <input id="password" name="password" type="password" autocomplete="current-password" required></p>
     <button class="button" type="submit">Log in</button>
   </form>
 </main>

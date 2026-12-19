@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"firtka/internal/database"
 	"firtka/internal/oidcserver"
 	"firtka/internal/services"
 	"firtka/internal/users"
@@ -35,12 +36,20 @@ func New(cfg *AppCfg) *App { return &App{cfg: *cfg} }
 
 func (a *App) Run(ctx context.Context) error {
 	cfg := a.cfg
-	registry, err := services.Open(ctx, cfg.DatabasePath)
+	db, err := database.Open(cfg.DatabasePath)
 	if err != nil {
-		return fmt.Errorf("open service registry: %w", err)
+		return fmt.Errorf("open Firtka database: %w", err)
 	}
-	defer registry.Close()
-	handler, err := oidcserver.New(cfg.Issuer(), registry, &users.Memory{})
+	defer db.Close()
+	registry, err := services.New(ctx, db)
+	if err != nil {
+		return fmt.Errorf("initialize service registry: %w", err)
+	}
+	accounts, err := users.New(ctx, db)
+	if err != nil {
+		return fmt.Errorf("initialize users: %w", err)
+	}
+	handler, err := oidcserver.New(cfg.Issuer(), registry, accounts)
 	if err != nil {
 		return fmt.Errorf("configure OIDC provider: %w", err)
 	}
@@ -49,7 +58,7 @@ func (a *App) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Addr(), err)
 	}
-	log.Printf("Firtka demo issuer: %s (mock passwords; demo only)", cfg.Issuer())
+	log.Printf("Firtka demo issuer: %s", cfg.Issuer())
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(listener) }()
 
