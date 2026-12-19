@@ -23,7 +23,6 @@ body {
 
 main { display: grid; width: min(100%, 400px); gap: 24px; }
 .brand { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 500; }
-.brand svg { color: var(--accent); }
 
 .protocol, footer { color: var(--muted); font: 12px/16px ui-monospace, monospace; }
 .protocol {

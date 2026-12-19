@@ -27,11 +27,8 @@ const managementShell = `{{define "head"}}
 <header>
   <div class="shell header-inner">
     <span class="brand">
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <rect x="2" y="2" width="16" height="16" rx="2" stroke="currentColor" stroke-width="1.5"/>
-        <path d="M7 10l2 2 4.5-4.5" stroke="currentColor" stroke-width="1.5"/>
-      </svg>
-      Firtka <span class="protocol">OAuth2</span>
+      ` + brandIcon + `
+      Firtka <span class="protocol">OIDC</span>
     </span>
     <nav aria-label="Primary">
       <a href="./users"{{if eq . "users"}} aria-current="page"{{end}}>Users</a>
