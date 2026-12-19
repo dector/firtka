@@ -3,9 +3,11 @@ package oidcserver
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -15,6 +17,7 @@ import (
 type ServiceStore interface {
 	Lookup(ctx context.Context, id string) (services.Service, string, error)
 	List(ctx context.Context) ([]services.Service, error)
+	Get(ctx context.Context, id string) (services.Service, error)
 	Update(ctx context.Context, id, name, redirectURI string) error
 	SetActive(ctx context.Context, id string, active, revokeUserInfo bool) error
 	SoftDelete(ctx context.Context, id string, revokeUserInfo bool) error
@@ -27,9 +30,57 @@ func (l *loginServer) listServices(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not list services.", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", styledPageCSP)
-	_ = servicesPage.Execute(w, registered)
+	renderServices(w, http.StatusOK, "services", registered)
+}
+
+type serviceDetails struct {
+	services.Service
+	Confirm       string
+	NameInput     string
+	CallbackInput string
+	Error         string
+}
+
+func (l *loginServer) showService(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	confirm := query.Get("confirm")
+	if confirm != "" && confirm != "deactivate" && confirm != "delete" {
+		l.notFound(w, r)
+		return
+	}
+	service, found := l.serviceForConsole(w, r, query.Get("id"))
+	if !found {
+		return
+	}
+	if confirm == "deactivate" && !service.Active {
+		http.Redirect(w, r, l.cookiePath+"admin/service?id="+url.QueryEscape(service.ClientID), http.StatusSeeOther)
+		return
+	}
+	renderServices(w, http.StatusOK, "service", serviceDetails{
+		Service: service, Confirm: confirm, NameInput: service.Name, CallbackInput: service.RedirectURI,
+	})
+}
+
+func (l *loginServer) serviceForConsole(w http.ResponseWriter, r *http.Request, id string) (services.Service, bool) {
+	service, err := l.store.services.Get(r.Context(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		l.notFound(w, r)
+		return service, false
+	}
+	if err != nil {
+		http.Error(w, "Could not load the service.", http.StatusInternalServerError)
+		return service, false
+	}
+	return service, true
+}
+
+func (l *loginServer) invalidServiceEdit(w http.ResponseWriter, r *http.Request, id, name, callback, message string) {
+	service, found := l.serviceForConsole(w, r, id)
+	if found {
+		renderServices(w, http.StatusBadRequest, "service", serviceDetails{
+			Service: service, NameInput: name, CallbackInput: callback, Error: message,
+		})
+	}
 }
 
 func (l *loginServer) manageService(w http.ResponseWriter, r *http.Request) {
@@ -46,11 +97,11 @@ func (l *loginServer) manageService(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.PostForm.Get("name"))
 		callback := strings.TrimSpace(r.PostForm.Get("redirect_uri"))
 		if !utf8.ValidString(name) || utf8.RuneCountInString(name) > 120 {
-			http.Error(w, "Enter a valid display name of at most 120 characters.", http.StatusBadRequest)
+			l.invalidServiceEdit(w, r, id, name, callback, "Enter a valid display name of at most 120 characters.")
 			return
 		}
 		if !l.store.validServiceCallback(callback) {
-			http.Error(w, "Use a loopback callback URL or HTTPS on the issuer's .ts.net host, without credentials or a fragment.", http.StatusBadRequest)
+			l.invalidServiceEdit(w, r, id, name, callback, "Use a loopback callback URL or HTTPS on the issuer's .ts.net host, without credentials or a fragment.")
 			return
 		}
 		err = l.store.services.Update(ctx, id, name, callback)
@@ -75,58 +126,14 @@ func (l *loginServer) manageService(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, l.cookiePath+"admin/services", http.StatusSeeOther)
 }
 
-var servicesPage = template.Must(template.New("services").Parse(`<!doctype html>
-<html lang="en">
-<head>{{template "head" "services"}}</head>
-<body>
-{{template "header" "services"}}
-<main class="shell">
-  <div>
-    <h1>Services</h1>
-    <p class="description">Manage registered OIDC clients. Client IDs cannot be changed.</p>
-  </div>
-  {{range .}}
-  <article class="service-panel">
-    <h2>{{.Name}}</h2>
-    <p class="description">Client ID: <code>{{.ClientID}}</code> · {{if .Active}}Active{{else}}Inactive{{end}}</p>
-    <form method="post" class="service-form">
-      <input type="hidden" name="client_id" value="{{.ClientID}}">
-      <label>Display name <input type="text" name="name" value="{{.Name}}" maxlength="120" placeholder="Defaults to the client ID"></label>
-      <label>Callback URL <input type="url" name="redirect_uri" value="{{.RedirectURI}}" required></label>
-      <button name="action" value="edit">Save changes</button>
-    </form>
-    {{if .Active}}
-    <details>
-      <summary>Deactivate service</summary>
-      <form method="post" class="service-form">
-        <input type="hidden" name="client_id" value="{{.ClientID}}">
-        <p>Block new and unfinished sign-ins. You can reactivate this service later.</p>
-        {{template "revokeUserInfo"}}
-        <button name="action" value="deactivate">Deactivate service</button>
-      </form>
-    </details>
-    {{else}}
-    <form method="post" class="service-form">
-      <input type="hidden" name="client_id" value="{{.ClientID}}">
-      <button name="action" value="reactivate">Reactivate service</button>
-    </form>
-    {{end}}
-    <details>
-      <summary>Delete service</summary>
-      <form method="post" class="service-form">
-        <input type="hidden" name="client_id" value="{{.ClientID}}">
-        <p>Block new and unfinished sign-ins and remove this service from the list. Its client ID stays reserved, and it cannot be restored from this console.</p>
-        {{template "revokeUserInfo"}}
-        <button name="action" value="delete">Delete service</button>
-      </form>
-    </details>
-  </article>
-  {{else}}<div class="table-panel"><p class="empty">No services to manage.</p></div>{{end}}
-</main>
-{{template "footer"}}
-</body>
-</html>
-{{define "revokeUserInfo"}}
-  <label><input type="checkbox" name="revoke_user_info" value="yes"> Also revoke existing UserInfo access immediately</label>
-  <p class="description">Otherwise, issued tokens can access UserInfo until they expire. This does not sign users out of the client app.</p>
-{{end}}` + managementShell))
+//go:embed services.html
+var servicesHTML string
+
+var servicesPages = template.Must(template.New("admin services").Parse(servicesHTML + managementShell))
+
+func renderServices(w http.ResponseWriter, status int, page string, data any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", styledPageCSP)
+	w.WriteHeader(status)
+	_ = servicesPages.ExecuteTemplate(w, page, data)
+}

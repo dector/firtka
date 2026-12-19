@@ -1,0 +1,118 @@
+{{define "services"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" "services"}}</head>
+<body>
+{{template "header" "services"}}
+<main class="shell">
+  <div>
+    <h1>Services</h1>
+    <p class="description">View and manage the applications that use Firtka to sign in.</p>
+  </div>
+  {{if .}}
+  <ul class="service-list" role="list" aria-label="Registered services">
+    {{range .}}
+    <li class="service-row">
+      <div class="service-identity">
+        <h2>{{.Name}}</h2>
+        <code>{{.ClientID}}</code>
+      </div>
+      <dl class="service-callback">
+        <dt>Callback URL</dt>
+        <dd><code>{{.RedirectURI}}</code></dd>
+      </dl>
+      <div class="service-actions">
+        {{template "serviceStatus" .Active}}
+        <a class="service-button" href="./service?id={{.ClientID}}" aria-label="Edit {{.Name}} ({{.ClientID}})">Edit</a>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<div class="service-panel"><p class="description">No services are registered.</p></div>{{end}}
+</main>
+{{template "footer"}}
+</body>
+</html>{{end}}
+
+{{define "service"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" "services"}}</head>
+<body>
+{{template "header" "services"}}
+<main class="shell service-details">
+  <div class="service-heading">
+    {{if .Confirm}}
+    <a class="service-back" href="./service?id={{.ClientID}}">&larr; Back to edit</a>
+    <h1>{{if eq .Confirm "delete"}}Delete service{{else}}Deactivate service{{end}}</h1>
+    {{else}}
+    <a class="service-back" href="./services">&larr; All services</a>
+    <h1>Edit service</h1>
+    {{end}}
+    <div class="service-actions"><strong>{{.Name}}</strong> {{template "serviceStatus" .Active}}</div>
+  </div>
+  {{if .Confirm}}
+    {{template "serviceConfirmation" .}}
+  {{else}}
+    {{template "serviceEditor" .}}
+  {{end}}
+</main>
+{{template "footer"}}
+</body>
+</html>{{end}}
+
+{{define "serviceStatus"}}<span class="service-status{{if .}} is-active{{end}}">{{if .}}Active{{else}}Inactive{{end}}</span>{{end}}
+
+{{define "serviceEditor"}}
+<section class="service-panel" aria-labelledby="service-settings">
+  <h2 id="service-settings">Client settings</h2>
+  <dl class="service-callback">
+    <dt>Client ID · read-only</dt>
+    <dd><code>{{.ClientID}}</code></dd>
+  </dl>
+  {{if .Error}}<p class="service-error" role="alert">{{.Error}}</p>{{end}}
+  <form method="post" action="./services" class="service-form">
+    <input type="hidden" name="client_id" value="{{.ClientID}}">
+    <label>Display name <input type="text" name="name" value="{{.NameInput}}" maxlength="120" placeholder="Defaults to the client ID"></label>
+    <label>Callback URL <input type="url" name="redirect_uri" value="{{.CallbackInput}}" required></label>
+    <div class="service-actions">
+      <button class="service-button is-primary" name="action" value="edit">Save changes</button>
+      <a class="service-button" href="./services">Cancel</a>
+    </div>
+  </form>
+</section>
+<section class="service-panel" aria-labelledby="service-lifecycle">
+  <h2 id="service-lifecycle">Service access</h2>
+  <p class="description">{{if .Active}}Deactivate to block sign-ins temporarily, or delete to remove this service from the console.{{else}}Reactivate to accept new sign-ins, or delete to remove this service from the console.{{end}}</p>
+  <div class="service-actions">
+    {{if .Active}}
+      <a class="service-button" href="./service?id={{.ClientID}}&amp;confirm=deactivate">Deactivate&hellip;</a>
+    {{else}}
+      <form method="post" action="./services">
+        <input type="hidden" name="client_id" value="{{.ClientID}}">
+        <button class="service-button" name="action" value="reactivate">Reactivate</button>
+      </form>
+    {{end}}
+    <a class="service-button is-danger" href="./service?id={{.ClientID}}&amp;confirm=delete">Delete&hellip;</a>
+  </div>
+</section>
+{{end}}
+
+{{define "serviceConfirmation"}}
+<section class="service-panel" aria-label="Confirm service action">
+  <p>New and unfinished sign-ins will be blocked. {{if eq .Confirm "delete"}}The service will no longer appear in the console, and its client ID will stay reserved. You cannot restore it from the console.{{else}}You can reactivate this service later.{{end}}</p>
+  <form method="post" action="./services" class="service-form">
+    <input type="hidden" name="client_id" value="{{.ClientID}}">
+    <div class="service-option">
+      <label><input type="checkbox" name="revoke_user_info" value="yes" aria-describedby="userinfo-note"> Also revoke existing UserInfo access immediately</label>
+      <p class="description" id="userinfo-note">Otherwise, issued tokens can access UserInfo until they expire. Neither option signs users out of the client app.</p>
+    </div>
+    <div class="service-actions">
+      <a class="service-button" href="./service?id={{.ClientID}}">Cancel</a>
+      {{if eq .Confirm "delete"}}
+      <button class="service-button is-danger" name="action" value="delete">Delete service</button>
+      {{else}}
+      <button class="service-button is-primary" name="action" value="deactivate">Deactivate service</button>
+      {{end}}
+    </div>
+  </form>
+</section>
+{{end}}

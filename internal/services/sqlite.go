@@ -84,6 +84,15 @@ func (s *SQLite) List(ctx context.Context) ([]Service, error) {
 	return services, rows.Err()
 }
 
+// Get returns an active or inactive service for the admin console without its secret.
+func (s *SQLite) Get(ctx context.Context, id string) (service Service, err error) {
+	service.ClientID = id
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(name, ''), client_id), redirect_uri, active
+		FROM services WHERE client_id = ? AND deleted_at IS NULL`, id).
+		Scan(&service.Name, &service.RedirectURI, &service.Active)
+	return
+}
+
 func (s *SQLite) Update(ctx context.Context, id, name, redirectURI string) error {
 	return requireService(s.db.ExecContext(ctx, `UPDATE services SET name = ?,
 		sign_in_version = sign_in_version + (redirect_uri <> ?), redirect_uri = ?

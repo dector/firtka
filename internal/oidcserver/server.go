@@ -80,6 +80,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	}))
 	mux.HandleFunc("GET /admin/users", login.adminOnly(login.listUsers))
 	mux.HandleFunc("GET /admin/services", login.adminOnly(login.listServices))
+	mux.HandleFunc("GET /admin/service", login.adminOnly(login.showService))
 	mux.HandleFunc("POST /admin/services", login.adminOnly(login.manageService))
 	mux.HandleFunc("GET /admin/management.css", login.adminOnly(serveManagementCSS))
 	mux.HandleFunc("GET /not-found.css", serveNotFoundCSS)
