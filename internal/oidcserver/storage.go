@@ -174,7 +174,7 @@ func (s *storage) lookupClient(ctx context.Context, id string) (client, error) {
 		return client{}, err
 	}
 	return client{
-		id: id, secret: secret, redirectURIs: redirectURIs, loginPath: s.loginPath,
+		id: id, name: service.Name, secret: secret, redirectURIs: redirectURIs, loginPath: s.loginPath,
 		signInVersion: service.SignInVersion, userInfoVersion: service.UserInfoVersion,
 	}, nil
 }

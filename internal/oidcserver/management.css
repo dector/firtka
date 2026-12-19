@@ -97,6 +97,10 @@ td { padding: 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; 
 tbody tr:hover { background: var(--surface-low); }
 .empty { margin: 0; padding: 16px; color: var(--muted); }
 
+.history-table { overflow-x: auto; }
+.history-table table { min-width: 32rem; }
+.history-pagination a { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+
 .service-list, .service-panel {
   background: var(--surface);
   border: 1px solid var(--line);

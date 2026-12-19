@@ -79,6 +79,7 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 		http.Redirect(w, r, login.cookiePath+"admin/users", http.StatusSeeOther)
 	}))
 	mux.HandleFunc("GET /admin/users", login.adminOnly(login.listUsers))
+	mux.HandleFunc("GET /admin/history", login.adminOnly(login.listLoginHistory))
 	mux.HandleFunc("GET /admin/services", login.adminOnly(login.listServices))
 	mux.HandleFunc("GET /admin/service", login.adminOnly(login.showService))
 	mux.HandleFunc("POST /admin/services", login.adminOnly(login.manageService))
@@ -155,13 +156,13 @@ func (l *loginServer) authorize(w http.ResponseWriter, r *http.Request) {
 	l.provider.ServeHTTP(w, r.WithContext(ctx))
 }
 
-func (l *loginServer) request(r *http.Request, id string) (authRequest, bool) {
+func (l *loginServer) request(r *http.Request, id string) (authRequest, client, bool) {
 	req, ok := l.store.pending.Get(id)
 	if !ok || req.browser != ephemeral.Cookie(r, browserCookie) {
-		return req, false
+		return req, client{}, false
 	}
-	_, current := l.store.clientForRequest(r.Context(), req)
-	return req, current
+	registered, current := l.store.clientForRequest(r.Context(), req)
+	return req, registered, current
 }
 
 // Allow the login form to redirect only to this request's registered callback origin.
@@ -182,7 +183,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 		l.renderLogin(w, loginForm{Next: consolePage(query.Get("next"))}, http.StatusOK)
 		return
 	}
-	req, ok := l.request(r, query.Get("id"))
+	req, _, ok := l.request(r, query.Get("id"))
 	if !ok {
 		http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 		return
@@ -219,12 +220,14 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := loginForm{Username: strings.TrimSpace(r.PostForm.Get("username"))}
+	var target client
 	if r.PostForm.Has("id") {
-		req, ok := l.request(r, r.PostForm.Get("id"))
+		req, registered, ok := l.request(r, r.PostForm.Get("id"))
 		if !ok {
 			http.Error(w, "Sign-in request expired or unknown. Start again from the service.", http.StatusBadRequest)
 			return
 		}
+		target = registered
 		form.ID = req.id
 		allowLoginCallback(w, req)
 	} else {
@@ -242,6 +245,7 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if uid == "" {
+		l.recordLogin(r.Context(), form.Username, target, false)
 		form.Message = "Invalid username or password."
 		l.renderLogin(w, form, http.StatusUnauthorized)
 		return
@@ -271,7 +275,8 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 		http.Error(w, "Sign-in request expired. Start again from the service.", http.StatusBadRequest)
 		return
 	}
-	if _, current := l.store.clientForRequest(r.Context(), req); !current {
+	target, current := l.store.clientForRequest(r.Context(), req)
+	if !current {
 		http.Error(w, "This sign-in is no longer available. Start again from the service.", http.StatusBadRequest)
 		return
 	}
@@ -279,6 +284,7 @@ func (l *loginServer) finish(w http.ResponseWriter, r *http.Request, id string, 
 		if !l.startSession(w, r, signedIn) {
 			return
 		}
+		l.recordLogin(r.Context(), signedIn.Username, target, true)
 	} else if now := time.Now(); signedIn.Current && !signedIn.ExpiresAt.After(now.Add(users.RenewalWindow)) {
 		oldToken := ephemeral.Cookie(r, sessionCookie)
 		token := rand.Text()

@@ -86,10 +86,12 @@ func (l *loginServer) submitAdminTOTP(w http.ResponseWriter, r *http.Request) {
 	err := l.users.StartAdminSession(r.Context(), input, time.Now())
 	switch {
 	case err == nil:
+		l.recordLogin(r.Context(), login.username, client{}, true)
 		ephemeral.SetCookie(w, adminLoginCookie, "", l.loginPath, 0, l.secure)
 		ephemeral.SetCookie(w, sessionCookie, input.NewSessionToken, l.cookiePath, users.SessionLifetime, l.secure)
 		http.Redirect(w, r, l.cookiePath+"admin/"+login.next, http.StatusSeeOther)
 	case errors.Is(err, users.ErrTOTPInvalid), errors.Is(err, users.ErrTOTPRateLimited):
+		l.recordLogin(r.Context(), login.username, client{}, false)
 		remaining := time.Until(login.expires)
 		if remaining <= 0 {
 			l.expiredAdminLogin(w, login.next)

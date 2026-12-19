@@ -9,7 +9,7 @@ import (
 )
 
 type client struct {
-	id, secret, loginPath          string
+	id, name, secret, loginPath    string
 	redirectURIs                   []string
 	signInVersion, userInfoVersion int64
 }

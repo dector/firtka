@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 2
+	schemaVersion = 3
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -51,6 +51,17 @@ const adminTOTPSchema = `
 	);
 `
 
+const loginHistorySchema = `
+	CREATE TABLE login_history (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		occurred_at INTEGER NOT NULL,
+		username TEXT NOT NULL,
+		client_id TEXT NOT NULL,
+		service_name TEXT NOT NULL,
+		succeeded INTEGER NOT NULL CHECK (succeeded IN (0, 1))
+	);
+`
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -69,11 +80,20 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		if err := migrateAccounts(ctx, tx); err != nil {
 			return err
 		}
+		fallthrough
 	case 1:
+		if _, err := tx.ExecContext(ctx, adminTOTPSchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 2:
+		if _, err := tx.ExecContext(ctx, loginHistorySchema); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("unsupported Firtka database version %d", version)
 	}
-	if _, err := tx.ExecContext(ctx, adminTOTPSchema+fmt.Sprintf(`PRAGMA user_version = %d;`, schemaVersion)); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d;`, schemaVersion)); err != nil {
 		return err
 	}
 	return tx.Commit()

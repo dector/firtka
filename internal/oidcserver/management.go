@@ -11,8 +11,9 @@ import (
 
 // Console redirects are restricted to known pages, not arbitrary URLs.
 func consolePage(next string) string {
-	if next == "services" {
-		return "services"
+	switch next {
+	case "services", "history":
+		return next
 	}
 	return "users"
 }
@@ -70,6 +71,7 @@ const managementShell = `{{define "head"}}
     <nav aria-label="Primary">
       <a href="./users"{{if eq . "users"}} aria-current="page"{{end}}>Users</a>
       <a href="./services"{{if eq . "services"}} aria-current="page"{{end}}>Services</a>
+      <a href="./history"{{if eq . "history"}} aria-current="page"{{end}}>History</a>
     </nav>
   </div>
 </header>

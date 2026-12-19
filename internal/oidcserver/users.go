@@ -12,6 +12,8 @@ import (
 
 type UserStore interface {
 	List(ctx context.Context) ([]string, error)
+	RecordLogin(ctx context.Context, event users.LoginEvent) error
+	LoginHistory(ctx context.Context, cursor int64, newer bool, limit int) ([]users.LoginEvent, bool, error)
 	IsAdmin(ctx context.Context, uid string) (bool, error)
 	VerifyPassword(ctx context.Context, username string, password []byte) (string, error)
 	AdminTOTP(ctx context.Context, uid string) (users.AdminTOTPState, error)
