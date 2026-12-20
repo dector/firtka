@@ -124,14 +124,14 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	}
 	protected := http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(routes, 16<<10))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.EqualFold(r.Host, public.Host) {
-			http.Error(w, "Unexpected host", http.StatusBadRequest)
-			return
-		}
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", pageCSP)
 		w.Header().Set("Cache-Control", "no-store")
+		if !strings.EqualFold(r.Host, public.Host) {
+			serveWrongOrigin(w)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", pageCSP)
 		protected.ServeHTTP(w, r)
 	}), nil
 }
