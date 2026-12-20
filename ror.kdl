@@ -1,3 +1,7 @@
 task run {
     cmd "go run ./cmd/cli"
 }
+
+task dev {
+    cmd "gust -p 18081 -e \"go run ./cmd/cli serve --issuer https://firtka.chicken-matrix.ts.net\""
+}

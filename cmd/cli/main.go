@@ -16,7 +16,12 @@ func main() {
 		Name:  "firtka",
 		Usage: "Run the Firtka demo identity server",
 		Commands: []*cli.Command{
-			{Name: "serve", Usage: "Start the loopback-only demo server", Action: serve},
+			{
+				Name:   "serve",
+				Usage:  "Start the Firtka issuer on a loopback listener",
+				Flags:  []cli.Flag{&cli.StringFlag{Name: "issuer", Usage: "Set the public OIDC issuer URL"}},
+				Action: serve,
+			},
 			{
 				Name:  "ctl",
 				Usage: "Manage Firtka",
@@ -43,10 +48,11 @@ func main() {
 	}
 }
 
-func serve(_ context.Context, _ *cli.Command) error {
+func serve(_ context.Context, cmd *cli.Command) error {
 	cfg, err := config.Resolve()
 	if err != nil {
 		return err
 	}
+	cfg.IssuerURL = cmd.String("issuer")
 	return runWithSignals(app.New(cfg).Run)
 }
