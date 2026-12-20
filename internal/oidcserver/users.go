@@ -24,6 +24,7 @@ type UserStore interface {
 	StartSession(ctx context.Context, issuer, uid, oldToken, newToken string, now time.Time) error
 	FindSession(ctx context.Context, issuer, token string, now time.Time) (users.Session, bool, error)
 	RotateSession(ctx context.Context, issuer, oldToken, newToken string, now time.Time) (bool, error)
+	RevokeSession(ctx context.Context, issuer, token string, now time.Time) error
 }
 
 func (l *loginServer) listUsers(w http.ResponseWriter, r *http.Request) {

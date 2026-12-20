@@ -50,17 +50,30 @@ func insertSession(ctx context.Context, tx *sql.Tx, issuer, uid, oldToken, newTo
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
 		return err
 	}
-	if oldToken != "" {
-		hash := sessionHash(oldToken)
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE issuer = ? AND
-			(current_hash = ? OR (previous_hash = ? AND previous_expires_at > ?))`,
-			issuer, hash, hash, now.Unix()); err != nil {
-			return err
-		}
+	if err := revokeSession(ctx, tx, issuer, oldToken, now); err != nil {
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO sessions
 		(issuer, user_uid, auth_time, expires_at, current_hash, admin_verified) VALUES (?, ?, ?, ?, ?, ?)`,
 		issuer, uid, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken), adminVerified)
+	return err
+}
+
+// RevokeSession invalidates both tokens for the session identified by the cookie.
+func (s *SQLite) RevokeSession(ctx context.Context, issuer, token string, now time.Time) error {
+	return revokeSession(ctx, s.db, issuer, token, now)
+}
+
+func revokeSession(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, issuer, token string, now time.Time) error {
+	if token == "" {
+		return nil
+	}
+	hash := sessionHash(token)
+	_, err := db.ExecContext(ctx, `DELETE FROM sessions WHERE issuer = ? AND
+		(current_hash = ? OR (previous_hash = ? AND previous_expires_at > ?))`,
+		issuer, hash, hash, now.Unix())
 	return err
 }
 

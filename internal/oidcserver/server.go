@@ -97,6 +97,8 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	})
 	mux.HandleFunc("GET /login", login.show)
 	mux.HandleFunc("POST /login", login.submit)
+	mux.HandleFunc("GET /me", login.me)
+	mux.HandleFunc("POST /logout", login.logout)
 	mux.HandleFunc("GET /invite", login.showInvite)
 	mux.HandleFunc("POST /invite", login.submitInvite)
 	mux.HandleFunc("GET /login.css", serveLoginCSS)

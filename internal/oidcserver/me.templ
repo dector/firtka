@@ -1,0 +1,28 @@
+package oidcserver
+
+templ mePage(username string, signedIn bool) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Firtka account</title>
+			<link rel="icon" type="image/svg+xml" href="./favicon.svg"/>
+			<link rel="stylesheet" href="./login.css"/>
+		</head>
+		<body>
+			<main>
+				<section class="card" aria-labelledby="account-heading">
+					if signedIn {
+						<h1 id="account-heading">{ username }</h1>
+						<form method="post" action="./logout">
+							<button class="submit" type="submit">Sign out of Firtka</button>
+						</form>
+					} else {
+						<h1 id="account-heading">You’re not signed in to Firtka</h1>
+					}
+				</section>
+			</main>
+		</body>
+	</html>
+}

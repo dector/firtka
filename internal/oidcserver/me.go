@@ -1,0 +1,28 @@
+package oidcserver
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/dector/firtka/internal/ephemeral"
+)
+
+func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
+	session, found, err := l.users.FindSession(r.Context(), l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
+	if err != nil {
+		http.Error(w, "Could not check the sign-in session.", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", styledPageCSP)
+	_ = mePage(session.Username, found).Render(r.Context(), w)
+}
+
+func (l *loginServer) logout(w http.ResponseWriter, r *http.Request) {
+	if err := l.users.RevokeSession(r.Context(), l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now()); err != nil {
+		http.Error(w, "Could not sign out of Firtka. Please try again.", http.StatusInternalServerError)
+		return
+	}
+	ephemeral.SetCookie(w, sessionCookie, "", l.cookiePath, 0, l.secure)
+	http.Redirect(w, r, l.cookiePath+"me", http.StatusSeeOther)
+}
