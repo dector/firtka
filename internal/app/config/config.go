@@ -11,6 +11,7 @@ import (
 
 func Resolve() (*app.AppCfg, error) {
 	cfg := app.NewWithDefaults()
+	cfg.IssuerURL = os.Getenv("FIRTKA_SERVER_URL")
 	if value := os.Getenv("PORT"); value != "" {
 		port, err := strconv.Atoi(value)
 		if err != nil || port < 1 || port > 65535 {

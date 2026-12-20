@@ -57,20 +57,16 @@ func addUser(ctx context.Context, cmd *cli.Command) error {
 
 func inviteUser(ctx context.Context, cmd *cli.Command) error {
 	if cmd.Args().Len() != 0 {
-		return errors.New("usage: firtka ctl users invite [--issuer URL]")
+		return errors.New("usage: firtka ctl users invite")
 	}
-	issuer := cmd.String("issuer")
-	if issuer == "" {
-		cfg, err := config.Resolve()
-		if err != nil {
-			return err
-		}
-		issuer = cfg.Issuer()
+	cfg, err := config.Resolve()
+	if err != nil {
+		return err
 	}
-	link, err := url.Parse(issuer)
+	link, err := url.Parse(cfg.Issuer())
 	if err != nil || link.Hostname() == "" || (link.Scheme != "http" && link.Scheme != "https") ||
 		link.User != nil || link.RawQuery != "" || link.ForceQuery || link.Fragment != "" {
-		return errors.New("issuer must be an HTTP(S) URL without credentials, query, or fragment")
+		return errors.New("FIRTKA_SERVER_URL must be an HTTP(S) URL without credentials, query, or fragment")
 	}
 	link.Path = strings.TrimSuffix(link.Path, "/") + "/invite"
 	return withUsers(ctx, func(accounts *users.SQLite) error {
