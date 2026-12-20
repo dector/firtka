@@ -13,9 +13,13 @@ func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not check the sign-in session.", http.StatusInternalServerError)
 		return
 	}
+	if !found {
+		http.Redirect(w, r, l.loginPath, http.StatusSeeOther)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", styledPageCSP)
-	_ = mePage(session.Username, found).Render(r.Context(), w)
+	_ = mePage(session.Username).Render(r.Context(), w)
 }
 
 func (l *loginServer) logout(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,6 @@
 package oidcserver
 
-templ mePage(username string, signedIn bool) {
+templ mePage(username string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -13,14 +13,10 @@ templ mePage(username string, signedIn bool) {
 		<body>
 			<main>
 				<section class="card" aria-labelledby="account-heading">
-					if signedIn {
-						<h1 id="account-heading">{ username }</h1>
-						<form method="post" action="./logout">
-							<button class="submit" type="submit">Sign out of Firtka</button>
-						</form>
-					} else {
-						<h1 id="account-heading">You’re not signed in to Firtka</h1>
-					}
+					<h1 id="account-heading">{ username }</h1>
+					<form method="post" action="./logout">
+						<button class="submit" type="submit">Sign out of Firtka</button>
+					</form>
 				</section>
 			</main>
 		</body>
