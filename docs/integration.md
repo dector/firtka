@@ -41,3 +41,23 @@ Use OIDC discovery at `<issuer>/.well-known/openid-configuration` rather than ha
 4. **Create your own session.** After verification, sign the user into your service with a session cookie. Firtka does not issue refresh tokens or support OIDC logout. Clearing your service’s session does not sign the user out of Firtka, and revoking a Firtka grant does not clear a session your service already issued.
 
 See the [Go sample](../sample/basic/service.go) for the sign-in and callback handlers. It uses demo credentials; use the ID and secret generated for your service instead.
+
+### Copy-paste sign-in button
+
+Replace `%FIRTKA_LOGIN%` with your app’s own route that starts Firtka sign-in, such as `/login`. Don’t use the callback URL. The logo is embedded, so no separate image or JavaScript is needed.
+
+```html
+<a href="%FIRTKA_LOGIN%" style="display:inline-flex;align-items:center;gap:8px;
+  padding:10px 14px;border:1px solid #444;border-radius:8px;
+  background:#1b1b1b;color:#fff;text-decoration:none;
+  font:600 16px system-ui,sans-serif;">
+  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"
+       viewBox="0 0 20 20" fill="none" stroke="#ffc174"
+       stroke-width="1.25" stroke-linejoin="round"
+       aria-hidden="true" focusable="false">
+    <path d="M3 4L8.5 5.5V16L3 17.5V4Z"/>
+    <path d="M17 4L11.5 5.5V16L17 17.5V4Z"/>
+  </svg>
+  Enter with Firtka
+</a>
+```
