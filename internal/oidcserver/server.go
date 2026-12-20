@@ -186,10 +186,10 @@ func allowLoginCallback(w http.ResponseWriter, req authRequest) {
 // Login redirects are restricted to known pages, not arbitrary URLs.
 func loginNextPage(next string) string {
 	switch next {
-	case "me", "services", "history":
+	case "users", "services", "history":
 		return next
 	}
-	return "users"
+	return "me"
 }
 
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
