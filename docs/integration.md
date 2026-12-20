@@ -21,6 +21,63 @@ If running from the repository, use `go run ./cmd/cli` in place of `firtka`. The
 
 ## 2. Add “Sign in with Firtka” to the external service
 
+### Use the Go client
+
+`firtka/client` handles OIDC discovery, the sign-in redirect, and callback verification. Your app still owns its routes, accounts, sessions, and logout.
+
+The module isn't published under a fetchable path yet. To use it from another Go module, point that module at a local Firtka checkout:
+
+```sh
+go mod edit -require=firtka@v0.0.0 -replace=firtka=/absolute/path/to/firtka
+```
+
+Register the routes at startup. Set the issuer, client ID, and client secret from your backend configuration, and use the exact registered redirect URL. Run `go mod tidy` after adding the import.
+
+```go
+package web
+
+import (
+	"context"
+	"net/http"
+	"os"
+
+	"firtka/client"
+)
+
+func registerFirtka(ctx context.Context, mux *http.ServeMux,
+	startSession func(http.ResponseWriter, *http.Request, client.Identity),
+) error {
+	auth, err := client.New(ctx, client.Config{
+		IssuerURL:    os.Getenv("FIRTKA_ISSUER_URL"),
+		ClientID:     os.Getenv("FIRTKA_CLIENT_ID"),
+		ClientSecret: os.Getenv("FIRTKA_CLIENT_SECRET"),
+		RedirectURL:  "https://app.example.com/auth/callback",
+		FetchProfile: true, // Optional: fetch the display username.
+	})
+	if err != nil {
+		return err
+	}
+
+	mux.HandleFunc("GET /login", auth.Login)
+	mux.HandleFunc("GET /auth/callback", func(w http.ResponseWriter, r *http.Request) {
+		id, err := auth.Complete(w, r)
+		if err != nil {
+			http.Error(w, "Sign-in failed. Please try again.", http.StatusBadRequest)
+			return
+		}
+		// App code: look up the account by (id.Issuer, id.Subject), then start a session.
+		startSession(w, r, id)
+	})
+	return nil
+}
+```
+
+Reuse the same client instance for both routes. Pending sign-ins are stored in memory, so if you run multiple replicas, route each browser's callback to the replica that started its sign-in. `Identity.Username` is for display, not account lookup.
+
+See the [Go sample](../sample/basic/service.go) for an example that creates an app session after sign-in.
+
+### Use another OIDC library
+
 Use an OIDC library that supports a confidential web client with these settings:
 
 | Setting | Value |
@@ -39,8 +96,6 @@ Use OIDC discovery at `<issuer>/.well-known/openid-configuration` rather than ha
 2. **Handle the callback.** Match `state` to the browser’s pending sign-in and consume it once. If Firtka returns an error, stop the flow. Otherwise, exchange the code from your backend using the same redirect URI, the original PKCE verifier, and HTTP Basic client authentication.
 3. **Verify the identity.** Have your library validate the ID token signature, issuer, audience, and expiration against your configured issuer and client ID. Check that the token’s `nonce` matches and its `sub` is nonempty. Use `(iss, sub)` as the account key, not the display username. If you need `preferred_username`, request `profile` and call UserInfo with the access token; verify that its `sub` matches the ID token before using the profile.
 4. **Create your own session.** After verification, sign the user into your service with a session cookie. Firtka does not issue refresh tokens or support OIDC logout. Clearing your service’s session does not sign the user out of Firtka, and revoking a Firtka grant does not clear a session your service already issued.
-
-See the [Go sample](../sample/basic/service.go) for the sign-in and callback handlers. It uses demo credentials; use the ID and secret generated for your service instead.
 
 ### Copy-paste sign-in button
 
