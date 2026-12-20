@@ -322,7 +322,7 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 	if state.Invited {
 		l.beginInviteTOTP(w, r, inviteLogin{
 			uid: uid, username: form.Username, requestID: form.ID, accountPage: accountPage,
-		}, state.Enrolled)
+		}, state)
 		return
 	}
 	signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}

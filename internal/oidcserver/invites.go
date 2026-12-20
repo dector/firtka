@@ -23,6 +23,8 @@ const (
 type inviteLogin struct {
 	uid, username, requestID string
 	accountPage              bool
+	generation               int64
+	reenrollRequired         bool
 	setupKey                 *otp.Key
 	expires                  time.Time
 }
@@ -50,7 +52,7 @@ func (l *loginServer) submitInvite(w http.ResponseWriter, r *http.Request) {
 	uid, err := l.users.RedeemInvite(r.Context(), form.InviteToken, form.Username, []byte(r.PostForm.Get("password")))
 	switch {
 	case err == nil:
-		l.beginInviteTOTP(w, r, inviteLogin{uid: uid, username: form.Username}, false)
+		l.beginInviteTOTP(w, r, inviteLogin{uid: uid, username: form.Username}, users.InviteTOTPState{})
 	case errors.Is(err, users.ErrInviteUnavailable):
 		http.Error(w, "This invite is invalid, expired, or already used.", http.StatusGone)
 	case errors.Is(err, users.ErrUsernameEmpty), errors.Is(err, users.ErrPasswordLength), errors.Is(err, users.ErrUsernameTaken):
@@ -61,8 +63,10 @@ func (l *loginServer) submitInvite(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (l *loginServer) beginInviteTOTP(w http.ResponseWriter, r *http.Request, login inviteLogin, enrolled bool) {
-	if !enrolled {
+func (l *loginServer) beginInviteTOTP(w http.ResponseWriter, r *http.Request, login inviteLogin, state users.InviteTOTPState) {
+	login.generation = state.Generation
+	login.reenrollRequired = state.ReenrollRequired
+	if !state.Enrolled {
 		key, err := totp.Generate(totp.GenerateOpts{Issuer: "Firtka", AccountName: login.username, Period: users.TOTPPeriod})
 		if err != nil {
 			http.Error(w, "Could not generate an authenticator key. Sign in from your service to try again.", http.StatusInternalServerError)
@@ -101,7 +105,8 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := users.InviteTOTPLogin{
-		UserUID: login.uid, Issuer: l.issuer, Code: r.PostForm.Get("totp"), Skip: r.PostForm.Get("skip") == "1",
+		UserUID: login.uid, Issuer: l.issuer, Generation: login.generation,
+		Code: r.PostForm.Get("totp"), Skip: r.PostForm.Get("skip") == "1",
 	}
 	if login.setupKey != nil {
 		input.SetupSecret = login.setupKey.Secret()
@@ -178,6 +183,7 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 func (l *loginServer) renderInviteTOTP(w http.ResponseWriter, login inviteLogin, message string, status int) {
 	form := newTOTPForm(login.setupKey)
 	form.Invite = true
+	form.CanSkip = login.setupKey != nil && !login.reenrollRequired
 	form.Onboarding = login.requestID == "" && !login.accountPage
 	l.renderLogin(w, loginForm{Username: login.username, TOTP: form, Message: message}, status)
 }

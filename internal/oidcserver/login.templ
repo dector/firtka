@@ -43,8 +43,10 @@ templ loginPage(form loginForm) {
 									<img class="totp-qr" src={ form.TOTP.QR } width="224" height="224" alt="Authenticator setup QR code"/>
 								}
 								<p class="description">Setup key: <code class="setup-key">{ form.TOTP.Secret }</code></p>
-								if form.TOTP.Invite {
+								if form.TOTP.CanSkip {
 									<p class="description">Authenticator setup is recommended. If you skip it, Firtka will offer it next time you sign in with your password.</p>
+								} else if form.TOTP.Invite {
+									<p class="description">Your authenticator was reset. Set it up again to sign in.</p>
 								}
 							} else {
 								<h1 id="login-heading">Verify your sign-in</h1>
@@ -71,7 +73,7 @@ templ loginPage(form loginForm) {
 									Verify and sign in
 								}
 							</button>
-							if form.TOTP.Invite && form.TOTP.Secret != "" {
+							if form.TOTP.CanSkip {
 								<button class="submit secondary" type="submit" name="skip" value="1" formnovalidate>Skip for now</button>
 							}
 						</form>

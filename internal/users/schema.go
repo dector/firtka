@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 6
+	schemaVersion = 7
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -96,6 +96,11 @@ const passwordResetSchema = `
 	);
 `
 
+const inviteTOTPResetSchema = `
+	ALTER TABLE invited_users ADD COLUMN totp_generation INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE invited_users ADD COLUMN reenroll_required INTEGER NOT NULL DEFAULT 0 CHECK (reenroll_required IN (0, 1));
+`
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -137,6 +142,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		fallthrough
 	case 5:
 		if _, err := tx.ExecContext(ctx, passwordResetSchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 6:
+		if _, err := tx.ExecContext(ctx, inviteTOTPResetSchema); err != nil {
 			return err
 		}
 	default:

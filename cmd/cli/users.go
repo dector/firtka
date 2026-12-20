@@ -151,10 +151,10 @@ func resetTOTP(ctx context.Context, cmd *cli.Command) error {
 		return errors.New("usage: firtka ctl users reset-totp UID")
 	}
 	return withUsers(ctx, func(accounts *users.SQLite) error {
-		if err := accounts.ResetAdminTOTP(ctx, uid); err != nil {
+		if err := accounts.ResetTOTP(ctx, uid); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(cmd.Writer, "Reset authenticator setup and revoked all sessions for %s.\n", uid)
+		_, err := fmt.Fprintf(cmd.Writer, "Reset authenticator enrollments and revoked all sessions for %s.\n", uid)
 		return err
 	})
 }

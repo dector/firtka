@@ -34,6 +34,7 @@ type totpForm struct {
 	Secret     string
 	QR         templ.SafeURL
 	Invite     bool
+	CanSkip    bool
 	Onboarding bool
 }
 

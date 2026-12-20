@@ -92,12 +92,14 @@ func (s *SQLite) RedeemInvite(ctx context.Context, token, username string, passw
 }
 
 type InviteTOTPState struct {
-	Invited, Enrolled bool
+	Invited, Enrolled, ReenrollRequired bool
+	Generation                          int64
 }
 
 func (s *SQLite) InviteTOTP(ctx context.Context, uid string) (InviteTOTPState, error) {
 	var state InviteTOTPState
-	err := s.db.QueryRowContext(ctx, `SELECT secret != '' FROM invited_users WHERE user_uid = ?`, uid).Scan(&state.Enrolled)
+	err := s.db.QueryRowContext(ctx, `SELECT secret != '', reenroll_required, totp_generation
+		FROM invited_users WHERE user_uid = ?`, uid).Scan(&state.Enrolled, &state.ReenrollRequired, &state.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, nil
 	}
@@ -108,6 +110,7 @@ func (s *SQLite) InviteTOTP(ctx context.Context, uid string) (InviteTOTPState, e
 type InviteTOTPLogin struct {
 	UserUID, Issuer                  string
 	SetupSecret, Code                string
+	Generation                       int64
 	Skip                             bool
 	OldSessionToken, NewSessionToken string
 }
@@ -121,10 +124,11 @@ func (s *SQLite) CompleteInviteTOTP(ctx context.Context, login InviteTOTPLogin, 
 	}
 	defer tx.Rollback()
 	var secret string
-	var lastStep, windowEnd int64
+	var generation, lastStep, windowEnd int64
 	var failures int
-	err = tx.QueryRowContext(ctx, `SELECT secret, last_step, failures, attempt_window_end
-		FROM invited_users WHERE user_uid = ?`, login.UserUID).Scan(&secret, &lastStep, &failures, &windowEnd)
+	var reenrollRequired bool
+	err = tx.QueryRowContext(ctx, `SELECT secret, last_step, failures, attempt_window_end, totp_generation, reenroll_required
+		FROM invited_users WHERE user_uid = ?`, login.UserUID).Scan(&secret, &lastStep, &failures, &windowEnd, &generation, &reenrollRequired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrTOTPStale
 	}
@@ -132,7 +136,7 @@ func (s *SQLite) CompleteInviteTOTP(ctx context.Context, login InviteTOTPLogin, 
 		return err
 	}
 	enrolling := secret == ""
-	if enrolling != (login.SetupSecret != "") || (login.Skip && !enrolling) {
+	if generation != login.Generation || enrolling != (login.SetupSecret != "") || (login.Skip && (!enrolling || reenrollRequired)) {
 		return ErrTOTPStale
 	}
 	if login.Skip {
@@ -166,7 +170,7 @@ func (s *SQLite) CompleteInviteTOTP(ctx context.Context, login InviteTOTPLogin, 
 			return ErrTOTPInvalid
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE invited_users SET pending = 0, secret = ?, last_step = ?,
-			failures = 0, attempt_window_end = 0 WHERE user_uid = ?`, secret, step, login.UserUID); err != nil {
+			reenroll_required = 0, failures = 0, attempt_window_end = 0 WHERE user_uid = ?`, secret, step, login.UserUID); err != nil {
 			return err
 		}
 	}

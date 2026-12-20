@@ -122,7 +122,8 @@ func matchingTOTPStep(code, secret string, now time.Time) int64 {
 	return -1
 }
 
-func (s *SQLite) ResetAdminTOTP(ctx context.Context, uid string) error {
+// ResetTOTP clears both authenticator enrollments and revokes sessions atomically.
+func (s *SQLite) ResetTOTP(ctx context.Context, uid string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -140,6 +141,11 @@ func (s *SQLite) ResetAdminTOTP(ctx context.Context, uid string) error {
 	}
 	if changed == 0 {
 		return ErrUserNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE invited_users SET
+		totp_generation = totp_generation + 1, reenroll_required = reenroll_required OR secret <> '',
+		secret = '', last_step = -1, failures = 0, attempt_window_end = 0 WHERE user_uid = ?`, uid); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_uid = ?`, uid); err != nil {
 		return err
