@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,15 +37,16 @@ var faviconSVG string
 type browserKey struct{}
 
 type loginServer struct {
-	issuer       string
-	loginPath    string
-	cookiePath   string
-	secure       bool
-	provider     *op.Provider
-	store        *storage
-	users        UserStore
-	adminLogins  ephemeral.Store[adminLogin]
-	inviteLogins ephemeral.Store[inviteLogin]
+	issuer           string
+	loginPath        string
+	cookiePath       string
+	secure           bool
+	provider         *op.Provider
+	store            *storage
+	users            UserStore
+	adminLogins      ephemeral.Store[adminLogin]
+	inviteLogins     ephemeral.Store[inviteLogin]
+	passwordThrottle passwordThrottle
 }
 
 func New(issuer string, services ServiceStore, users UserStore) (http.Handler, error) {
@@ -259,7 +261,14 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		l.renderLogin(w, form, http.StatusBadRequest)
 		return
 	}
-	uid, err := l.users.VerifyPassword(r.Context(), form.Username, []byte(password))
+	uid, retryAfter, err := l.verifyPassword(r.Context(), form.Username, []byte(password))
+	if retryAfter > 0 {
+		seconds := (retryAfter + time.Second - 1) / time.Second
+		w.Header().Set("Retry-After", strconv.Itoa(int(seconds)))
+		form.Message = "Too many sign-in attempts. Try again shortly."
+		l.renderLogin(w, form, http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		http.Error(w, "Could not verify credentials.", http.StatusInternalServerError)
 		return
