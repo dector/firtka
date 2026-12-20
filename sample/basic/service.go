@@ -1,9 +1,7 @@
 package main
 
 import (
-	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"html/template"
 	"log"
 	"net"
@@ -12,48 +10,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-	"golang.org/x/oauth2"
-
+	"firtka/client"
 	"firtka/internal/app"
 	"firtka/internal/ephemeral"
 	"firtka/internal/webui"
 )
 
 const (
-	flowCookie    = "basic_login"
 	sessionCookie = "basic_session"
-	flowTTL       = 5 * time.Minute
 	sessionTTL    = time.Hour
 )
 
-type signIn struct{ nonce, verifier string }
-type serviceUser struct{ Issuer, Subject, Username string }
-
 type service struct {
-	origin      *url.URL
-	backchannel *http.Client
-	provider    *oidc.Provider
-	verifier    *oidc.IDTokenVerifier
-	oauth       oauth2.Config
-	flows       ephemeral.Store[signIn]
-	sessions    ephemeral.Store[serviceUser]
-}
-
-func newService(ctx context.Context, provider *oidc.Provider, origin *url.URL, backchannel *http.Client) *service {
-	const clientID, clientSecret = "basic", "basic-demo-only"
-	endpoint := provider.Endpoint()
-	endpoint.AuthStyle = oauth2.AuthStyleInHeader
-	return &service{
-		origin:      origin,
-		backchannel: backchannel,
-		provider:    provider,
-		verifier:    provider.VerifierContext(ctx, &oidc.Config{ClientID: clientID}),
-		oauth: oauth2.Config{
-			ClientID: clientID, ClientSecret: clientSecret, RedirectURL: origin.String() + "/callback",
-			Endpoint: endpoint, Scopes: []string{oidc.ScopeOpenID, "profile"},
-		},
-	}
+	origin   *url.URL
+	firtka   *client.Client
+	sessions ephemeral.Store[client.Identity]
 }
 
 func (s *service) handler(proxy http.Handler) http.Handler {
@@ -65,7 +36,7 @@ func (s *service) handler(proxy http.Handler) http.Handler {
 		http.Redirect(w, r, "/me", http.StatusSeeOther)
 	})
 	mux.HandleFunc("GET /me", s.me)
-	mux.HandleFunc("GET /login", s.login)
+	mux.HandleFunc("GET /login", s.firtka.Login)
 	mux.HandleFunc("GET /callback", s.callback)
 	mux.HandleFunc("POST /logout", s.logout)
 	protected := http.NewCrossOriginProtection().Handler(mux)
@@ -102,56 +73,13 @@ func allowedHost(authority string) bool {
 	return ok && name != "" && !strings.Contains(host, ":")
 }
 
-func (s *service) login(w http.ResponseWriter, r *http.Request) {
-	s.flows.Take(ephemeral.Cookie(r, flowCookie))
-	state, nonce, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
-	s.flows.Put(state, signIn{nonce, verifier}, flowTTL)
-	ephemeral.SetCookie(w, flowCookie, state, "/", flowTTL, s.origin.Scheme == "https")
-	target := s.oauth.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
-	http.Redirect(w, r, target, http.StatusSeeOther)
-}
-
 func (s *service) callback(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	state := query.Get("state")
-	if state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(ephemeral.Cookie(r, flowCookie))) != 1 {
-		http.Error(w, "Invalid login state. Start again from /me.", http.StatusBadRequest)
-		return
-	}
-	flow, ok := s.flows.Take(state)
-	ephemeral.SetCookie(w, flowCookie, "", "/", 0, s.origin.Scheme == "https")
-	if !ok || query.Get("error") != "" || query.Get("code") == "" {
-		http.Error(w, "Sign-in failed or expired. Start again from /me.", http.StatusBadRequest)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	if s.backchannel != nil {
-		ctx = oidc.ClientContext(ctx, s.backchannel)
-	}
-	token, err := s.oauth.Exchange(ctx, query.Get("code"), oauth2.VerifierOption(flow.verifier))
+	user, err := s.firtka.Complete(w, r)
 	if err != nil {
-		log.Print("Firtka code exchange failed")
-		http.Error(w, "Could not complete Firtka sign-in. Start again from /me.", http.StatusBadGateway)
+		log.Print(err)
+		http.Error(w, "Could not complete Firtka sign-in. Start again from /me.", http.StatusBadRequest)
 		return
 	}
-	rawIDToken, _ := token.Extra("id_token").(string)
-	idToken, err := s.verifier.Verify(ctx, rawIDToken)
-	if err != nil || idToken.Subject == "" || idToken.Nonce != flow.nonce ||
-		(idToken.AccessTokenHash != "" && idToken.VerifyAccessToken(token.AccessToken) != nil) {
-		http.Error(w, "Firtka identity could not be verified.", http.StatusBadGateway)
-		return
-	}
-	user := serviceUser{Issuer: idToken.Issuer, Subject: idToken.Subject}
-	info, err := s.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-	var profile struct {
-		Username string `json:"preferred_username"`
-	}
-	if err != nil || info.Subject != idToken.Subject || info.Claims(&profile) != nil {
-		http.Error(w, "Firtka profile could not be verified.", http.StatusBadGateway)
-		return
-	}
-	user.Username = profile.Username
 	s.sessions.Take(ephemeral.Cookie(r, sessionCookie))
 	session := rand.Text()
 	s.sessions.Put(session, user, sessionTTL)

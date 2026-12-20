@@ -14,8 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-
+	"firtka/client"
 	"firtka/internal/app"
 	"firtka/internal/app/config"
 )
@@ -68,16 +67,20 @@ func run(ctx context.Context, useTailscale bool, httpsPort int) error {
 		}
 	}()
 
-	discoveryCtx := ctx
-	if backchannel != nil {
-		discoveryCtx = oidc.ClientContext(ctx, backchannel)
-	}
-	provider, err := discover(discoveryCtx, cfg.Issuer(), issuerDone)
+	firtka, err := discover(ctx, client.Config{
+		IssuerURL:    cfg.Issuer(),
+		ClientID:     "basic",
+		ClientSecret: "basic-demo-only",
+		RedirectURL:  origin.String() + "/callback",
+		FetchProfile: true,
+		HTTPClient:   backchannel,
+	}, issuerDone)
 	if err != nil {
 		return err
 	}
+	demo := &service{origin: origin, firtka: firtka}
 	server := &http.Server{
-		Handler: newService(discoveryCtx, provider, origin, backchannel).handler(proxy), ReadHeaderTimeout: 5 * time.Second,
+		Handler: demo.handler(proxy), ReadHeaderTimeout: 5 * time.Second,
 	}
 	serviceDone := make(chan error, 1)
 	go func() { serviceDone <- server.Serve(listener) }()
@@ -106,15 +109,15 @@ func run(ctx context.Context, useTailscale bool, httpsPort int) error {
 	}
 }
 
-func discover(ctx context.Context, issuer string, issuerDone chan error) (*oidc.Provider, error) {
+func discover(ctx context.Context, cfg client.Config, issuerDone chan error) (*client.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		provider, err := oidc.NewProvider(ctx, issuer)
+		firtka, err := client.New(ctx, cfg)
 		if err == nil {
-			return provider, nil
+			return firtka, nil
 		}
 		select {
 		case failure := <-issuerDone:
@@ -124,7 +127,7 @@ func discover(ctx context.Context, issuer string, issuerDone chan error) (*oidc.
 			}
 			return nil, errors.New("Firtka stopped before discovery")
 		case <-ctx.Done():
-			return nil, fmt.Errorf("discover Firtka: %w", err)
+			return nil, err
 		case <-ticker.C:
 		}
 	}
