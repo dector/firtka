@@ -158,7 +158,7 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 			l.renderInviteTOTP(w, login, "Too many attempts. Wait a few minutes before trying again.", http.StatusTooManyRequests)
 			return
 		}
-		l.renderInviteTOTP(w, login, "Enter a valid code you haven’t used yet.", http.StatusUnauthorized)
+		l.renderInviteTOTP(w, login, totpInvalidMessage, http.StatusUnauthorized)
 	case errors.Is(err, users.ErrTOTPStale):
 		ephemeral.SetCookie(w, inviteLoginCookie, "", l.loginPath, 0, l.secure)
 		if login.requestID != "" {

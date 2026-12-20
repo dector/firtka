@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	adminLoginCookie = "firtka_admin_login"
-	adminLoginTTL    = 5 * time.Minute
+	adminLoginCookie   = "firtka_admin_login"
+	adminLoginTTL      = 5 * time.Minute
+	totpInvalidMessage = "That code wasn’t accepted. Check your authenticator app and try a fresh code."
 )
 
 type adminLogin struct {
@@ -108,7 +109,7 @@ func (l *loginServer) submitAdminTOTP(w http.ResponseWriter, r *http.Request) {
 			l.renderAdminTOTP(w, login, "Too many attempts. Wait a few minutes before trying again.", http.StatusTooManyRequests)
 			return
 		}
-		l.renderAdminTOTP(w, login, "Enter a valid code you haven’t used yet.", http.StatusUnauthorized)
+		l.renderAdminTOTP(w, login, totpInvalidMessage, http.StatusUnauthorized)
 	case errors.Is(err, users.ErrTOTPStale):
 		ephemeral.SetCookie(w, adminLoginCookie, "", l.loginPath, 0, l.secure)
 		l.expiredAdminLogin(w, login.next)
