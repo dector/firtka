@@ -4,14 +4,13 @@ import (
 	"context"
 	"html/template"
 	"net/http"
-	"slices"
 	"time"
 
 	"firtka/internal/users"
 )
 
 type UserStore interface {
-	List(ctx context.Context) ([]string, error)
+	ListAccounts(ctx context.Context) ([]users.AccountSummary, error)
 	RecordLogin(ctx context.Context, event users.LoginEvent) error
 	LoginHistory(ctx context.Context, cursor int64, newer bool, limit int) ([]users.LoginEvent, bool, error)
 	IsAdmin(ctx context.Context, uid string) (bool, error)
@@ -29,15 +28,14 @@ type UserStore interface {
 }
 
 func (l *loginServer) listUsers(w http.ResponseWriter, r *http.Request) {
-	names, err := l.users.List(r.Context())
+	accounts, err := l.users.ListAccounts(r.Context())
 	if err != nil {
 		http.Error(w, "Could not list users.", http.StatusInternalServerError)
 		return
 	}
-	slices.Sort(names)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", styledPageCSP)
-	_ = usersPage.Execute(w, names)
+	_ = usersPage.Execute(w, accounts)
 }
 
 var usersPage = template.Must(template.New("users").Parse(`<!doctype html>
@@ -53,9 +51,14 @@ var usersPage = template.Must(template.New("users").Parse(`<!doctype html>
   <div class="table-panel">
     {{if .}}
     <table aria-label="Registered users">
-      <thead><tr><th scope="col">Username</th></tr></thead>
+      <thead><tr><th scope="col">Username</th><th scope="col">Last successful sign-in (UTC)</th></tr></thead>
       <tbody>
-        {{range .}}<tr><td>{{.}}</td></tr>{{end}}
+        {{range .}}
+        <tr>
+          <td>{{.Username}}{{if .IsAdmin}} <span class="admin-badge">Admin</span>{{end}}</td>
+          <td>{{with .LastSignIn}}<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "2006-01-02 15:04:05"}}</time>{{else}}No recorded sign-in{{end}}</td>
+        </tr>
+        {{end}}
       </tbody>
     </table>
     {{else}}<p class="empty">No users have been added yet.</p>{{end}}

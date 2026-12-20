@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -96,19 +97,39 @@ func (s *SQLite) VerifyPassword(ctx context.Context, username string, password [
 	return uid, nil
 }
 
-func (s *SQLite) List(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT username FROM users`)
+type AccountSummary struct {
+	Username   string
+	IsAdmin    bool
+	LastSignIn *time.Time
+}
+
+func (s *SQLite) ListAccounts(ctx context.Context) ([]AccountSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT u.username, EXISTS (
+			SELECT 1 FROM global_role_assignments WHERE user_uid = u.uid AND role = 'admin'
+		), h.last_sign_in
+		FROM users AS u
+		LEFT JOIN (
+			SELECT username, MAX(occurred_at) AS last_sign_in
+			FROM login_history WHERE succeeded = 1 GROUP BY username
+		) AS h ON h.username = u.username
+		ORDER BY u.username`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var names []string
+	var accounts []AccountSummary
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var account AccountSummary
+		var millis sql.NullInt64
+		if err := rows.Scan(&account.Username, &account.IsAdmin, &millis); err != nil {
 			return nil, err
 		}
-		names = append(names, name)
+		if millis.Valid {
+			lastSignIn := time.UnixMilli(millis.Int64).UTC()
+			account.LastSignIn = &lastSignIn
+		}
+		accounts = append(accounts, account)
 	}
-	return names, rows.Err()
+	return accounts, rows.Err()
 }

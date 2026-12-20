@@ -96,6 +96,15 @@ th {
 td { padding: 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 tbody tr:hover { background: var(--surface-low); }
 .empty { margin: 0; padding: 16px; color: var(--muted); }
+.admin-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
 
 .history-table { overflow-x: auto; }
 .history-table table { min-width: 32rem; }
