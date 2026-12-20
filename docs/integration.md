@@ -23,12 +23,18 @@ If running from the repository, use `go run ./cmd/cli` in place of `firtka`. The
 
 ### Use the Go client
 
-`firtka/client` handles OIDC discovery, the sign-in redirect, and callback verification. Your app still owns its routes, accounts, sessions, and logout.
+`github.com/dector/firtka/client` handles OIDC discovery, the sign-in redirect, and callback verification. Your app still owns its routes, accounts, sessions, and logout.
 
-The module isn't published under a fetchable path yet. To use it from another Go module, point that module at a local Firtka checkout:
+Once the module is available on GitHub, add the client to your app:
 
 ```sh
-go mod edit -require=firtka@v0.0.0 -replace=firtka=/absolute/path/to/firtka
+go get github.com/dector/firtka/client
+```
+
+To use a local checkout instead, run:
+
+```sh
+go mod edit -require=github.com/dector/firtka@v0.0.0 -replace=github.com/dector/firtka=/absolute/path/to/firtka
 ```
 
 Register the routes at startup. Set the issuer, client ID, and client secret from your backend configuration, and use the exact registered redirect URL. Run `go mod tidy` after adding the import.
@@ -41,7 +47,7 @@ import (
 	"net/http"
 	"os"
 
-	"firtka/client"
+	"github.com/dector/firtka/client"
 )
 
 func registerFirtka(ctx context.Context, mux *http.ServeMux,

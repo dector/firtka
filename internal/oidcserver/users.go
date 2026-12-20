@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/users"
 )
 
 type UserStore interface {

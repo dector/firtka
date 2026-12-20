@@ -9,8 +9,8 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"firtka/internal/services"
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/services"
+	"github.com/dector/firtka/internal/users"
 )
 
 func accessCommand() *cli.Command {

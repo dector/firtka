@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"firtka/internal/app"
+	"github.com/dector/firtka/internal/app"
 )
 
 const issuerPrefix = "/firtka"

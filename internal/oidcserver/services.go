@@ -13,7 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"firtka/internal/services"
+	"github.com/dector/firtka/internal/services"
 )
 
 type ServiceStore interface {

@@ -13,8 +13,8 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 
-	"firtka/internal/ephemeral"
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/ephemeral"
+	"github.com/dector/firtka/internal/users"
 )
 
 const (

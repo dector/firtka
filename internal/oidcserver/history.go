@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/users"
 )
 
 const historyPageSize = 25

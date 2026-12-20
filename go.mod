@@ -1,4 +1,4 @@
-module firtka
+module github.com/dector/firtka
 
 go 1.27.1
 

@@ -7,8 +7,8 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"firtka/internal/app"
-	"firtka/internal/app/config"
+	"github.com/dector/firtka/internal/app"
+	"github.com/dector/firtka/internal/app/config"
 )
 
 func main() {

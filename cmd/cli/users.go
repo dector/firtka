@@ -13,9 +13,9 @@ import (
 	"github.com/urfave/cli/v3"
 	"golang.org/x/term"
 
-	"firtka/internal/app/config"
-	"firtka/internal/database"
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/app/config"
+	"github.com/dector/firtka/internal/database"
+	"github.com/dector/firtka/internal/users"
 )
 
 func addUser(ctx context.Context, cmd *cli.Command) error {

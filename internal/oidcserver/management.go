@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"firtka/internal/ephemeral"
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/ephemeral"
+	"github.com/dector/firtka/internal/users"
 )
 
 // Console redirects are restricted to known pages, not arbitrary URLs.

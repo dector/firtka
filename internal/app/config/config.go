@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"firtka/internal/app"
+	"github.com/dector/firtka/internal/app"
 )
 
 func Resolve() (*app.AppCfg, error) {

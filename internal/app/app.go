@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"time"
 
-	"firtka/internal/database"
-	"firtka/internal/oidcserver"
-	"firtka/internal/services"
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/database"
+	"github.com/dector/firtka/internal/oidcserver"
+	"github.com/dector/firtka/internal/services"
+	"github.com/dector/firtka/internal/users"
 )
 
 type AppCfg struct {

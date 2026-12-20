@@ -17,7 +17,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 
-	"firtka/internal/ephemeral"
+	"github.com/dector/firtka/internal/ephemeral"
 )
 
 const (

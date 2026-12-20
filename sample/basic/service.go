@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"firtka/client"
-	"firtka/internal/app"
-	"firtka/internal/ephemeral"
-	"firtka/internal/webui"
+	"github.com/dector/firtka/client"
+	"github.com/dector/firtka/internal/app"
+	"github.com/dector/firtka/internal/ephemeral"
+	"github.com/dector/firtka/internal/webui"
 )
 
 const (

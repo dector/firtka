@@ -18,8 +18,8 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 
-	"firtka/internal/ephemeral"
-	"firtka/internal/users"
+	"github.com/dector/firtka/internal/ephemeral"
+	"github.com/dector/firtka/internal/users"
 )
 
 const (
