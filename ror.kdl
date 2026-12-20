@@ -5,7 +5,7 @@ task run {
 }
 
 task dev {
-    cmd "gust -p 18081 -e \"go run ./cmd/cli serve\""
+    cmd "gust -p 18081 --no-watch -e \"go run ./cmd/cli serve\""
 }
 
 task ctl {
