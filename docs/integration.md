@@ -1,0 +1,43 @@
+# Integrate a service with Firtka
+
+Firtka is an OpenID Connect (OIDC) provider. An admin registers the service in Firtka, and the service uses its own backend to complete sign-in and manage its users’ sessions.
+
+## 1. Register the service in Firtka
+
+1. Sign in as a Firtka admin at `<issuer>/admin/services` and choose **New service**. Keep any path prefix in the issuer URL.
+2. Enter a **Display name**, such as `Example App`.
+3. Under **Allowed origins**, enter the service’s origin, such as `https://app.example.com`. Include the scheme and any port, but no path, trailing slash, query, or fragment. Use HTTPS except for local development on loopback, such as `http://localhost:3000`.
+4. Add a **Callback rule** with the path your service handles, such as `/auth/callback`. Use **All origins** to apply the rule to every listed origin, or select a specific origin. In this example the registered redirect URI is `https://app.example.com/auth/callback`. Your app must use that exact URI, including any port, trailing slash, or fixed query you registered.
+5. Choose **Create service**. Copy the **Issuer URL**, **Client ID**, **Client secret**, and **Callback URLs** from the confirmation page. The secret is only shown once. Store it in the service’s backend secret store, not in browser code or source control.
+
+Creating a service does not automatically grant users access. For an existing user, look up their UID and grant access to this client ID on the Firtka host:
+
+```sh
+firtka ctl users lookup USERNAME
+firtka ctl access grant UID CLIENT_ID
+```
+
+If running from the repository, use `go run ./cmd/cli` in place of `firtka`. The CLI must use the same database as the running server (the same `FIRTKA_DATABASE_PATH`, if set). Global admins and users with an all-services grant already have access. Test with a non-admin account to verify the per-service grant.
+
+## 2. Add “Sign in with Firtka” to the external service
+
+Use an OIDC library that supports a confidential web client with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Issuer | The exact **Issuer URL** from Firtka, including any path prefix |
+| Client ID and secret | The values generated when you registered the service |
+| Redirect URI | An exact registered callback URL, e.g. `https://app.example.com/auth/callback` |
+| Flow | Authorization Code (`response_type=code`), with the callback parameters in the query string |
+| PKCE | Required, `S256` |
+| Token endpoint authentication | `client_secret_basic` (HTTP Basic, sent by the backend) |
+| Scopes | `openid` is required; add `profile` for `preferred_username` |
+
+Use OIDC discovery at `<issuer>/.well-known/openid-configuration` rather than hard-coding the authorization, token, UserInfo, or signing-key endpoints. Both the user’s browser and your backend need to reach the issuer. Firtka currently accepts loopback issuer URLs or HTTPS `.ts.net` issuer URLs. A loopback issuer is for local development, not for browsers or backends on other machines. This restriction is for the issuer; the service callback can use another HTTPS domain.
+
+1. **Start sign-in.** Generate a fresh `state`, `nonce`, and PKCE verifier. Keep them in a short-lived sign-in record tied to that browser. Redirect to Firtka with `state`, `nonce`, and the `S256` challenge. The user enters their Firtka credentials on Firtka, not in your service.
+2. **Handle the callback.** Match `state` to the browser’s pending sign-in and consume it once. If Firtka returns an error, stop the flow. Otherwise, exchange the code from your backend using the same redirect URI, the original PKCE verifier, and HTTP Basic client authentication.
+3. **Verify the identity.** Have your library validate the ID token signature, issuer, audience, and expiration against your configured issuer and client ID. Check that the token’s `nonce` matches and its `sub` is nonempty. Use `(iss, sub)` as the account key, not the display username. If you need `preferred_username`, request `profile` and call UserInfo with the access token; verify that its `sub` matches the ID token before using the profile.
+4. **Create your own session.** After verification, sign the user into your service with a session cookie. Firtka does not issue refresh tokens or support OIDC logout. Clearing your service’s session does not sign the user out of Firtka, and revoking a Firtka grant does not clear a session your service already issued.
+
+See the [Go sample](../sample/basic/service.go) for the sign-in and callback handlers. It uses demo credentials; use the ID and secret generated for your service instead.
