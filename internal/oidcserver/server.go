@@ -183,6 +183,15 @@ func allowLoginCallback(w http.ResponseWriter, req authRequest) {
 	}
 }
 
+// Login redirects are restricted to known pages, not arbitrary URLs.
+func loginNextPage(next string) string {
+	switch next {
+	case "me", "services", "history":
+		return next
+	}
+	return "users"
+}
+
 func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	if !query.Has("id") {
@@ -194,7 +203,7 @@ func (l *loginServer) show(w http.ResponseWriter, r *http.Request) {
 			l.showAdminTOTP(w, r)
 			return
 		}
-		l.renderLogin(w, loginForm{Next: consolePage(query.Get("next"))}, http.StatusOK)
+		l.renderLogin(w, loginForm{Next: loginNextPage(query.Get("next"))}, http.StatusOK)
 		return
 	}
 	req, _, ok := l.request(r, query.Get("id"))
@@ -258,7 +267,7 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		form.ID = req.id
 		allowLoginCallback(w, req)
 	} else {
-		form.Next = consolePage(r.PostForm.Get("next"))
+		form.Next = loginNextPage(r.PostForm.Get("next"))
 	}
 	password := r.PostForm.Get("password")
 	if form.Username == "" || password == "" {

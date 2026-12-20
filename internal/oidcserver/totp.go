@@ -91,7 +91,11 @@ func (l *loginServer) submitAdminTOTP(w http.ResponseWriter, r *http.Request) {
 		l.recordLogin(r.Context(), login.username, client{}, true)
 		ephemeral.SetCookie(w, adminLoginCookie, "", l.loginPath, 0, l.secure)
 		ephemeral.SetCookie(w, sessionCookie, input.NewSessionToken, l.cookiePath, users.SessionLifetime, l.secure)
-		http.Redirect(w, r, l.cookiePath+"admin/"+login.next, http.StatusSeeOther)
+		target := l.cookiePath + "admin/" + login.next
+		if login.next == "me" {
+			target = l.cookiePath + "me"
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 	case errors.Is(err, users.ErrTOTPInvalid), errors.Is(err, users.ErrTOTPRateLimited):
 		l.recordLogin(r.Context(), login.username, client{}, false)
 		remaining := time.Until(login.expires)
@@ -114,7 +118,7 @@ func (l *loginServer) submitAdminTOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (l *loginServer) expiredAdminLogin(w http.ResponseWriter, next string) {
-	l.renderLogin(w, loginForm{Next: consolePage(next), Message: "This sign-in attempt expired or is no longer valid. Enter your password again."}, http.StatusUnauthorized)
+	l.renderLogin(w, loginForm{Next: loginNextPage(next), Message: "This sign-in attempt expired or is no longer valid. Enter your password again."}, http.StatusUnauthorized)
 }
 
 func (l *loginServer) renderAdminTOTP(w http.ResponseWriter, login adminLogin, message string, status int) {

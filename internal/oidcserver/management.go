@@ -11,15 +11,6 @@ import (
 	"github.com/dector/firtka/internal/users"
 )
 
-// Console redirects are restricted to known pages, not arbitrary URLs.
-func consolePage(next string) string {
-	switch next {
-	case "services", "history":
-		return next
-	}
-	return "users"
-}
-
 func (l *loginServer) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

@@ -89,6 +89,8 @@ templ loginPage(form loginForm) {
 									Choose a username and a password (12–72 bytes).
 								} else if form.ID != "" {
 									Enter your Firtka username and password to continue to the service.
+								} else if form.Next == "me" {
+									Enter your Firtka username and password to view your account.
 								} else {
 									Enter your Firtka username and password to access the admin console.
 								}

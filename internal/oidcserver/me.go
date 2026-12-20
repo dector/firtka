@@ -14,7 +14,7 @@ func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
-		http.Redirect(w, r, l.loginPath, http.StatusSeeOther)
+		http.Redirect(w, r, l.loginPath+"?next=me", http.StatusSeeOther)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
