@@ -112,8 +112,8 @@ type InviteTOTPLogin struct {
 	OldSessionToken, NewSessionToken string
 }
 
-// CompleteInviteTOTP commits enrollment or Skip with the session, if sign-in
-// was started by a service. Redemption itself does not create a session.
+// CompleteInviteTOTP commits enrollment or Skip with any requested session.
+// Invite redemption itself does not request a session.
 func (s *SQLite) CompleteInviteTOTP(ctx context.Context, login InviteTOTPLogin, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

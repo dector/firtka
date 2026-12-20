@@ -268,6 +268,9 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		allowLoginCallback(w, req)
 	} else {
 		form.Next = loginNextPage(r.PostForm.Get("next"))
+		if form.Next == "me" {
+			target.name = accountLoginName
+		}
 	}
 	password := r.PostForm.Get("password")
 	if form.Username == "" || password == "" {
@@ -293,24 +296,43 @@ func (l *loginServer) submit(w http.ResponseWriter, r *http.Request) {
 		l.renderLogin(w, form, http.StatusUnauthorized)
 		return
 	}
-	if form.ID != "" {
-		if !l.requireServiceAccess(w, r, uid, form.Username, target) {
+	accountPage := form.Next == "me"
+	if form.ID == "" {
+		if !accountPage {
+			l.beginAdminTOTP(w, r, uid, form.Username, form.Next)
 			return
 		}
-		state, err := l.users.InviteTOTP(r.Context(), uid)
+		admin, err := l.users.IsAdmin(r.Context(), uid)
 		if err != nil {
-			http.Error(w, "Could not check authenticator setup.", http.StatusInternalServerError)
+			http.Error(w, "Could not check permissions.", http.StatusInternalServerError)
 			return
 		}
-		if state.Invited {
-			l.beginInviteTOTP(w, r, uid, form.Username, form.ID, state.Enrolled)
+		if admin {
+			l.beginAdminTOTP(w, r, uid, form.Username, form.Next)
 			return
 		}
-		signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}
-		l.finish(w, r, form.ID, signedIn, func() bool { return l.startSession(w, r, signedIn) })
+	} else if !l.requireServiceAccess(w, r, uid, form.Username, target) {
 		return
 	}
-	l.beginAdminTOTP(w, r, uid, form.Username, form.Next)
+	state, err := l.users.InviteTOTP(r.Context(), uid)
+	if err != nil {
+		http.Error(w, "Could not check authenticator setup.", http.StatusInternalServerError)
+		return
+	}
+	if state.Invited {
+		l.beginInviteTOTP(w, r, inviteLogin{
+			uid: uid, username: form.Username, requestID: form.ID, accountPage: accountPage,
+		}, state.Enrolled)
+		return
+	}
+	signedIn := users.Session{UserUID: uid, Username: form.Username, AuthTime: time.Now().Truncate(time.Second)}
+	if accountPage {
+		if l.startSession(w, r, signedIn) {
+			l.finishAccountLogin(w, r, signedIn.Username)
+		}
+		return
+	}
+	l.finish(w, r, form.ID, signedIn, func() bool { return l.startSession(w, r, signedIn) })
 }
 
 func (l *loginServer) requireServiceAccess(w http.ResponseWriter, r *http.Request, uid, username string, target client) bool {

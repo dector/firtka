@@ -22,6 +22,7 @@ const (
 
 type inviteLogin struct {
 	uid, username, requestID string
+	accountPage              bool
 	setupKey                 *otp.Key
 	expires                  time.Time
 }
@@ -49,7 +50,7 @@ func (l *loginServer) submitInvite(w http.ResponseWriter, r *http.Request) {
 	uid, err := l.users.RedeemInvite(r.Context(), form.InviteToken, form.Username, []byte(r.PostForm.Get("password")))
 	switch {
 	case err == nil:
-		l.beginInviteTOTP(w, r, uid, form.Username, "", false)
+		l.beginInviteTOTP(w, r, inviteLogin{uid: uid, username: form.Username}, false)
 	case errors.Is(err, users.ErrInviteUnavailable):
 		http.Error(w, "This invite is invalid, expired, or already used.", http.StatusGone)
 	case errors.Is(err, users.ErrUsernameEmpty), errors.Is(err, users.ErrPasswordLength), errors.Is(err, users.ErrUsernameTaken):
@@ -60,10 +61,9 @@ func (l *loginServer) submitInvite(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (l *loginServer) beginInviteTOTP(w http.ResponseWriter, r *http.Request, uid, username, requestID string, enrolled bool) {
-	login := inviteLogin{uid: uid, username: username, requestID: requestID}
+func (l *loginServer) beginInviteTOTP(w http.ResponseWriter, r *http.Request, login inviteLogin, enrolled bool) {
 	if !enrolled {
-		key, err := totp.Generate(totp.GenerateOpts{Issuer: "Firtka", AccountName: username, Period: users.TOTPPeriod})
+		key, err := totp.Generate(totp.GenerateOpts{Issuer: "Firtka", AccountName: login.username, Period: users.TOTPPeriod})
 		if err != nil {
 			http.Error(w, "Could not generate an authenticator key. Sign in from your service to try again.", http.StatusInternalServerError)
 			return
@@ -118,6 +118,10 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		allowLoginCallback(w, req)
+	} else if login.accountPage {
+		target.name = accountLoginName
+	}
+	if login.requestID != "" || login.accountPage {
 		input.OldSessionToken = ephemeral.Cookie(r, sessionCookie)
 		input.NewSessionToken = rand.Text()
 	}
@@ -126,6 +130,11 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		ephemeral.SetCookie(w, inviteLoginCookie, "", l.loginPath, 0, l.secure)
+		if login.accountPage {
+			ephemeral.SetCookie(w, sessionCookie, input.NewSessionToken, l.cookiePath, users.SessionLifetime, l.secure)
+			l.finishAccountLogin(w, r, login.username)
+			return
+		}
 		if login.requestID == "" {
 			l.renderLogin(w, loginForm{InviteComplete: true}, http.StatusOK)
 			return
@@ -136,7 +145,7 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 			return true
 		})
 	case errors.Is(err, users.ErrTOTPInvalid), errors.Is(err, users.ErrTOTPRateLimited):
-		if login.requestID != "" {
+		if login.requestID != "" || login.accountPage {
 			l.recordLogin(r.Context(), login.username, target, false)
 		}
 		remaining := time.Until(login.expires)
@@ -156,6 +165,10 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, l.loginPath+"?id="+url.QueryEscape(login.requestID), http.StatusSeeOther)
 			return
 		}
+		if login.accountPage {
+			http.Redirect(w, r, l.loginPath+"?next=me", http.StatusSeeOther)
+			return
+		}
 		expiredInviteLogin(w)
 	default:
 		http.Error(w, "Could not complete the authenticator step.", http.StatusInternalServerError)
@@ -165,7 +178,7 @@ func (l *loginServer) submitInviteTOTP(w http.ResponseWriter, r *http.Request) {
 func (l *loginServer) renderInviteTOTP(w http.ResponseWriter, login inviteLogin, message string, status int) {
 	form := newTOTPForm(login.setupKey)
 	form.Invite = true
-	form.Onboarding = login.requestID == ""
+	form.Onboarding = login.requestID == "" && !login.accountPage
 	l.renderLogin(w, loginForm{Username: login.username, TOTP: form, Message: message}, status)
 }
 

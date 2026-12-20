@@ -7,6 +7,8 @@ import (
 	"github.com/dector/firtka/internal/ephemeral"
 )
 
+const accountLoginName = "Firtka account"
+
 func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
 	session, found, err := l.users.FindSession(r.Context(), l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
 	if err != nil {
@@ -20,6 +22,11 @@ func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", styledPageCSP)
 	_ = mePage(session.Username).Render(r.Context(), w)
+}
+
+func (l *loginServer) finishAccountLogin(w http.ResponseWriter, r *http.Request, username string) {
+	l.recordLogin(r.Context(), username, client{name: accountLoginName}, true)
+	http.Redirect(w, r, l.cookiePath+"me", http.StatusSeeOther)
 }
 
 func (l *loginServer) logout(w http.ResponseWriter, r *http.Request) {
