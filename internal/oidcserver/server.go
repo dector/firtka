@@ -82,6 +82,8 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 		http.Redirect(w, r, login.cookiePath+"admin/users", http.StatusSeeOther)
 	}))
 	mux.HandleFunc("GET /admin/users", login.adminOnly(login.listUsers))
+	mux.HandleFunc("GET /admin/user", login.adminOnly(login.showUser))
+	mux.HandleFunc("POST /admin/users", login.adminOnly(login.updateUser))
 	mux.HandleFunc("GET /admin/history", login.adminOnly(login.listLoginHistory))
 	mux.HandleFunc("GET /admin/services", login.adminOnly(login.listServices))
 	mux.HandleFunc("GET /admin/service", login.adminOnly(login.showService))

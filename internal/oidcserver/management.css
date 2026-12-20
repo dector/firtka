@@ -106,8 +106,12 @@ tbody tr:hover { background: var(--surface-low); }
   font-weight: 600;
 }
 
+.users-table { overflow-x: auto; }
+.users-table table { min-width: 32rem; }
 .users-table td { vertical-align: top; }
+.user-actions { width: 7rem; }
 .user-services { margin: 0; padding-inline-start: 1.25em; }
+.user-grants { display: grid; gap: 8px; min-width: 0; }
 
 .history-table { overflow-x: auto; }
 .history-table table { min-width: 32rem; }

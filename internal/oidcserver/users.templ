@@ -1,8 +1,11 @@
 package oidcserver
 
 import (
-	"github.com/dector/firtka/internal/users"
+	"slices"
 	"time"
+
+	"github.com/dector/firtka/internal/services"
+	"github.com/dector/firtka/internal/users"
 )
 
 templ usersPage(accounts []users.AccountSummary) {
@@ -10,12 +13,12 @@ templ usersPage(accounts []users.AccountSummary) {
 		<main class="shell">
 			<div>
 				<h1>Users</h1>
-				<p class="description">View registered Firtka accounts.</p>
+				<p class="description">Manage Firtka accounts and service access.</p>
 			</div>
 			<div class="table-panel users-table">
 				if len(accounts) > 0 {
 					<table aria-label="Registered users">
-						<thead><tr><th scope="col">Username</th><th scope="col">Last successful sign-in (UTC)</th><th scope="col">Service access</th></tr></thead>
+						<thead><tr><th scope="col">Username</th><th scope="col">Last successful sign-in (UTC)</th><th scope="col">Service grants</th><th scope="col" class="user-actions">Actions</th></tr></thead>
 						<tbody>
 							for _, account := range accounts {
 								<tr>
@@ -23,6 +26,9 @@ templ usersPage(accounts []users.AccountSummary) {
 										{ account.Username }
 										if account.IsAdmin {
 											{ " " }<span class="admin-badge">Admin</span>
+										}
+										if !account.Active {
+											{ " " }<span class="service-status">Inactive</span>
 										}
 									</td>
 									<td>
@@ -43,6 +49,11 @@ templ usersPage(accounts []users.AccountSummary) {
 											None
 										}
 									</td>
+									<td>
+										if !account.IsAdmin {
+											<a class="service-button" href={ userEditURL(account.UID) } aria-label={ "Edit " + account.Username }>Edit</a>
+										}
+									</td>
 								</tr>
 							}
 						</tbody>
@@ -51,6 +62,54 @@ templ usersPage(accounts []users.AccountSummary) {
 					<p class="empty">No users have been added yet.</p>
 				}
 			</div>
+		</main>
+	}
+}
+
+templ editUserPage(uid string, account users.AccountSettings, registered []services.Service) {
+	@managementPage("users") {
+		<main class="shell service-details">
+			<div class="service-heading">
+				<a class="service-back" href="./users">&larr; All users</a>
+				<h1>Edit user: { account.Username }</h1>
+			</div>
+			<form method="post" action="./users" class="service-panel service-form">
+				<input type="hidden" name="uid" value={ uid }/>
+				<label>
+					Account status
+					<select name="status" aria-describedby="user-status-help">
+						<option value="active" selected?={ account.Active }>Active</option>
+						<option value="inactive" selected?={ !account.Active }>Inactive</option>
+					</select>
+				</label>
+				<p class="description" id="user-status-help">Deactivation ends Firtka sessions and blocks sign-in. It does not sign the user out of external services.</p>
+				<fieldset class="service-option user-grants">
+					<legend>Service access</legend>
+					<label>
+						<input type="checkbox" name="all_services" value="yes" checked?={ account.All }/>
+						All current and future services
+					</label>
+					<p class="description">Individual selections apply when all-services access is off.</p>
+					for _, service := range registered {
+						<label>
+							<input type="checkbox" name="service" value={ service.ClientID } checked?={ slices.Contains(account.ClientIDs, service.ClientID) }/>
+							<span>
+								{ service.Name }
+								if !service.Active {
+									{ " " }<span class="service-status">Inactive</span>
+								}
+							</span>
+						</label>
+					}
+					if len(registered) == 0 {
+						<p class="description">No services have been registered yet.</p>
+					}
+				</fieldset>
+				<div class="service-actions">
+					<button class="service-button is-primary" type="submit">Save changes</button>
+					<a class="service-button" href="./users">Cancel</a>
+				</div>
+			</form>
 		</main>
 	}
 }

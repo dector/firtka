@@ -128,7 +128,7 @@ func (s *SQLite) CompleteInviteTOTP(ctx context.Context, login InviteTOTPLogin, 
 	var failures int
 	var reenrollRequired bool
 	err = tx.QueryRowContext(ctx, `SELECT secret, last_step, failures, attempt_window_end, totp_generation, reenroll_required
-		FROM invited_users WHERE user_uid = ?`, login.UserUID).Scan(&secret, &lastStep, &failures, &windowEnd, &generation, &reenrollRequired)
+		FROM invited_users JOIN users ON uid = user_uid WHERE user_uid = ? AND active = 1`, login.UserUID).Scan(&secret, &lastStep, &failures, &windowEnd, &generation, &reenrollRequired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrTOTPStale
 	}

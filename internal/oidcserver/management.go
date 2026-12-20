@@ -3,10 +3,12 @@ package oidcserver
 //go:generate go tool templ generate
 
 import (
+	"context"
 	_ "embed"
 	"net/http"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/dector/firtka/internal/ephemeral"
 	"github.com/dector/firtka/internal/users"
 )
@@ -44,4 +46,15 @@ var managementCSS string
 func serveManagementCSS(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	_, _ = w.Write([]byte(managementCSS))
+}
+
+func renderManagement(ctx context.Context, w http.ResponseWriter, status int, withScript bool, page templ.Component) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	csp := styledPageCSP
+	if withScript {
+		csp += "; script-src 'self'"
+	}
+	w.Header().Set("Content-Security-Policy", csp)
+	w.WriteHeader(status)
+	_ = page.Render(ctx, w)
 }

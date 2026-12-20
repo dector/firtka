@@ -6,7 +6,10 @@ import (
 	"errors"
 )
 
-var ErrUserNotFound = errors.New("user not found")
+var (
+	ErrUserNotFound       = errors.New("user not found")
+	ErrInactiveAdminGrant = errors.New("reactivate the account before granting admin access")
+)
 
 func (s *SQLite) LookupUID(ctx context.Context, username string) (string, error) {
 	var uid string
@@ -31,14 +34,18 @@ func (s *SQLite) SetAdmin(ctx context.Context, uid string, grant bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE uid = ?)`, uid).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
+	var active bool
+	err = tx.QueryRowContext(ctx, `SELECT active FROM users WHERE uid = ?`, uid).Scan(&active)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrUserNotFound
 	}
+	if err != nil {
+		return err
+	}
 	if grant {
+		if !active {
+			return ErrInactiveAdminGrant
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO global_role_assignments (user_uid, role) VALUES (?, 'admin')
 			ON CONFLICT(user_uid, role) DO NOTHING`, uid)
 	} else {

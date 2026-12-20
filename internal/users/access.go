@@ -10,10 +10,10 @@ var ErrServiceNotFound = errors.New("service not found")
 
 func (s *SQLite) CanAccessService(ctx context.Context, uid, clientID string) (bool, error) {
 	var allowed bool
-	err := s.db.QueryRowContext(ctx, `SELECT
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE uid = ?1 AND active = 1 AND (
 		EXISTS (SELECT 1 FROM global_role_assignments WHERE user_uid = ?1 AND role = 'admin') OR
 		EXISTS (SELECT 1 FROM all_service_access WHERE user_uid = ?1) OR
-		EXISTS (SELECT 1 FROM service_access WHERE user_uid = ?1 AND client_id = ?2)`, uid, clientID).Scan(&allowed)
+		EXISTS (SELECT 1 FROM service_access WHERE user_uid = ?1 AND client_id = ?2)))`, uid, clientID).Scan(&allowed)
 	return allowed, err
 }
 
@@ -60,33 +60,44 @@ type ServiceAccess struct {
 	ClientIDs  []string
 }
 
+type AccountSettings struct {
+	Username string
+	Active   bool
+	ServiceAccess
+}
+
 func (s *SQLite) ListServiceAccess(ctx context.Context, uid string) (ServiceAccess, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT
+	account, err := s.AccountSettings(ctx, uid)
+	return account.ServiceAccess, err
+}
+
+func (s *SQLite) AccountSettings(ctx context.Context, uid string) (AccountSettings, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT u.username, u.active,
 		EXISTS (SELECT 1 FROM global_role_assignments WHERE user_uid = u.uid AND role = 'admin'),
 		EXISTS (SELECT 1 FROM all_service_access WHERE user_uid = u.uid), a.client_id
 		FROM users u LEFT JOIN service_access a ON a.user_uid = u.uid
 		WHERE u.uid = ? ORDER BY a.client_id`, uid)
 	if err != nil {
-		return ServiceAccess{}, err
+		return AccountSettings{}, err
 	}
 	defer rows.Close()
-	var access ServiceAccess
+	var account AccountSettings
 	found := false
 	for rows.Next() {
 		found = true
 		var id sql.NullString
-		if err := rows.Scan(&access.Admin, &access.All, &id); err != nil {
-			return ServiceAccess{}, err
+		if err := rows.Scan(&account.Username, &account.Active, &account.Admin, &account.All, &id); err != nil {
+			return AccountSettings{}, err
 		}
 		if id.Valid {
-			access.ClientIDs = append(access.ClientIDs, id.String)
+			account.ClientIDs = append(account.ClientIDs, id.String)
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return ServiceAccess{}, err
+		return AccountSettings{}, err
 	}
 	if !found {
-		return ServiceAccess{}, ErrUserNotFound
+		return AccountSettings{}, ErrUserNotFound
 	}
-	return access, nil
+	return account, nil
 }

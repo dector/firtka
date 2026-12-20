@@ -53,10 +53,19 @@ func insertSession(ctx context.Context, tx *sql.Tx, issuer, uid, oldToken, newTo
 	if err := revokeSession(ctx, tx, issuer, oldToken, now); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sessions
-		(issuer, user_uid, auth_time, expires_at, current_hash, admin_verified) VALUES (?, ?, ?, ?, ?, ?)`,
-		issuer, uid, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken), adminVerified)
-	return err
+	result, err := tx.ExecContext(ctx, `INSERT INTO sessions
+		(issuer, user_uid, auth_time, expires_at, current_hash, admin_verified)
+		SELECT ?, uid, ?, ?, ?, ? FROM users WHERE uid = ? AND active = 1`,
+		issuer, now.Unix(), now.Add(SessionLifetime).Unix(), sessionHash(newToken), adminVerified, uid)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrTOTPStale
+	}
+	return nil
 }
 
 // RevokeSession invalidates both tokens for the session identified by the cookie.
@@ -84,7 +93,7 @@ func (s *SQLite) FindSession(ctx context.Context, issuer, token string, now time
 	hash := sessionHash(token)
 	var authenticated, expires int64
 	err = s.db.QueryRowContext(ctx, `SELECT u.uid, u.username, s.auth_time, s.expires_at, s.current_hash = ?, s.admin_verified
-		FROM sessions AS s JOIN users AS u ON u.uid = s.user_uid WHERE issuer = ? AND expires_at > ? AND
+		FROM sessions AS s JOIN users AS u ON u.uid = s.user_uid WHERE issuer = ? AND expires_at > ? AND u.active = 1 AND
 		(current_hash = ? OR (previous_hash = ? AND previous_expires_at > ?))`,
 		hash, issuer, now.Unix(), hash, hash, now.Unix()).
 		Scan(&session.UserUID, &session.Username, &authenticated, &expires, &session.Current, &session.AdminVerified)

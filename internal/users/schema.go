@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 7
+	schemaVersion = 8
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -147,6 +147,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		fallthrough
 	case 6:
 		if _, err := tx.ExecContext(ctx, inviteTOTPResetSchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 7:
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))`); err != nil {
 			return err
 		}
 	default:

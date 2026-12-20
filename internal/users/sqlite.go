@@ -80,7 +80,7 @@ func (s *SQLite) VerifyPassword(ctx context.Context, username string, password [
 	}
 	var uid string
 	var hash []byte
-	err := s.db.QueryRowContext(ctx, `SELECT uid, password_hash FROM users WHERE username = ?`, username).Scan(&uid, &hash)
+	err := s.db.QueryRowContext(ctx, `SELECT uid, password_hash FROM users WHERE username = ? AND active = 1`, username).Scan(&uid, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, password)
 		return "", nil
@@ -99,8 +99,10 @@ func (s *SQLite) VerifyPassword(ctx context.Context, username string, password [
 }
 
 type AccountSummary struct {
+	UID          string
 	Username     string
 	IsAdmin      bool
+	Active       bool
 	LastSignIn   *time.Time
 	ServiceNames []string
 }
@@ -108,14 +110,14 @@ type AccountSummary struct {
 func (s *SQLite) ListAccounts(ctx context.Context) ([]AccountSummary, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		WITH accounts AS (
-			SELECT u.uid, u.username, EXISTS (
+			SELECT u.uid, u.username, u.active, EXISTS (
 				SELECT 1 FROM global_role_assignments WHERE user_uid = u.uid AND role = 'admin'
 			) AS is_admin, EXISTS (
 				SELECT 1 FROM all_service_access WHERE user_uid = u.uid
 			) AS has_all_services
 			FROM users AS u
 		)
-		SELECT u.username, u.is_admin, h.last_sign_in, (
+		SELECT u.uid, u.username, u.is_admin, u.active, h.last_sign_in, (
 			SELECT json_group_array(COALESCE(NULLIF(s.name, ''), s.client_id) ORDER BY COALESCE(NULLIF(s.name, ''), s.client_id), s.client_id)
 			FROM services AS s
 			WHERE s.active = 1 AND s.deleted_at IS NULL AND (
@@ -139,7 +141,7 @@ func (s *SQLite) ListAccounts(ctx context.Context) ([]AccountSummary, error) {
 		var account AccountSummary
 		var millis sql.NullInt64
 		var namesJSON []byte
-		if err := rows.Scan(&account.Username, &account.IsAdmin, &millis, &namesJSON); err != nil {
+		if err := rows.Scan(&account.UID, &account.Username, &account.IsAdmin, &account.Active, &millis, &namesJSON); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(namesJSON, &account.ServiceNames); err != nil {

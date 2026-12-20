@@ -12,7 +12,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/a-h/templ"
 	"github.com/dector/firtka/internal/services"
 )
 
@@ -33,7 +32,7 @@ func (l *loginServer) listServices(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not list services.", http.StatusInternalServerError)
 		return
 	}
-	renderServices(r.Context(), w, http.StatusOK, false, servicesPage(registered))
+	renderManagement(r.Context(), w, http.StatusOK, false, servicesPage(registered))
 }
 
 const invalidServiceName = "Enter a valid display name of at most 120 characters."
@@ -68,7 +67,7 @@ func parseServiceForm(values url.Values) serviceForm {
 }
 
 func (l *loginServer) showNewService(w http.ResponseWriter, r *http.Request) {
-	renderServices(r.Context(), w, http.StatusOK, true, newServicePage(serviceForm{}))
+	renderManagement(r.Context(), w, http.StatusOK, true, newServicePage(serviceForm{}))
 }
 
 func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +88,7 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 		form.Error = err.Error()
 	}
 	if form.Error != "" {
-		renderServices(r.Context(), w, http.StatusBadRequest, true, newServicePage(form))
+		renderManagement(r.Context(), w, http.StatusBadRequest, true, newServicePage(form))
 		return
 	}
 
@@ -101,7 +100,7 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Render directly so the secret is never part of a URL or available on a later GET.
-	renderServices(r.Context(), w, http.StatusCreated, false, serviceCreatedPage(serviceCreatedData{
+	renderManagement(r.Context(), w, http.StatusCreated, false, serviceCreatedPage(serviceCreatedData{
 		Issuer: l.issuer, ClientID: id, Secret: secret, RedirectURIs: redirectURIs,
 	}))
 }
@@ -136,7 +135,7 @@ func (l *loginServer) showService(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, l.cookiePath+"admin/service?id="+url.QueryEscape(service.ClientID), http.StatusSeeOther)
 		return
 	}
-	renderServices(r.Context(), w, http.StatusOK, true, servicePage(serviceDetails{
+	renderManagement(r.Context(), w, http.StatusOK, true, servicePage(serviceDetails{
 		Service: service, Confirm: confirm, Form: serviceForm{NameInput: service.Name, CallbackConfig: service.Callbacks},
 	}))
 }
@@ -157,7 +156,7 @@ func (l *loginServer) serviceForConsole(w http.ResponseWriter, r *http.Request, 
 func (l *loginServer) invalidServiceEdit(w http.ResponseWriter, r *http.Request, id string, form serviceForm) {
 	service, found := l.serviceForConsole(w, r, id)
 	if found {
-		renderServices(r.Context(), w, http.StatusBadRequest, true, servicePage(serviceDetails{
+		renderManagement(r.Context(), w, http.StatusBadRequest, true, servicePage(serviceDetails{
 			Service: service, Form: form,
 		}))
 	}
@@ -223,15 +222,4 @@ var serviceCallbacksJS string
 func serveServiceCallbacksJS(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	_, _ = w.Write([]byte(serviceCallbacksJS))
-}
-
-func renderServices(ctx context.Context, w http.ResponseWriter, status int, withScript bool, page templ.Component) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	csp := styledPageCSP
-	if withScript {
-		csp += "; script-src 'self'"
-	}
-	w.Header().Set("Content-Security-Policy", csp)
-	w.WriteHeader(status)
-	_ = page.Render(ctx, w)
 }
