@@ -106,6 +106,9 @@ tbody tr:hover { background: var(--surface-low); }
   font-weight: 600;
 }
 
+.users-table td { vertical-align: top; }
+.user-services { margin: 0; padding-inline-start: 1.25em; }
+
 .history-table { overflow-x: auto; }
 .history-table table { min-width: 32rem; }
 .history-pagination a { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }

@@ -3,6 +3,7 @@ package users
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -98,17 +99,32 @@ func (s *SQLite) VerifyPassword(ctx context.Context, username string, password [
 }
 
 type AccountSummary struct {
-	Username   string
-	IsAdmin    bool
-	LastSignIn *time.Time
+	Username     string
+	IsAdmin      bool
+	LastSignIn   *time.Time
+	ServiceNames []string
 }
 
 func (s *SQLite) ListAccounts(ctx context.Context) ([]AccountSummary, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT u.username, EXISTS (
-			SELECT 1 FROM global_role_assignments WHERE user_uid = u.uid AND role = 'admin'
-		), h.last_sign_in
-		FROM users AS u
+		WITH accounts AS (
+			SELECT u.uid, u.username, EXISTS (
+				SELECT 1 FROM global_role_assignments WHERE user_uid = u.uid AND role = 'admin'
+			) AS is_admin, EXISTS (
+				SELECT 1 FROM all_service_access WHERE user_uid = u.uid
+			) AS has_all_services
+			FROM users AS u
+		)
+		SELECT u.username, u.is_admin, h.last_sign_in, (
+			SELECT json_group_array(COALESCE(NULLIF(s.name, ''), s.client_id) ORDER BY COALESCE(NULLIF(s.name, ''), s.client_id), s.client_id)
+			FROM services AS s
+			WHERE s.active = 1 AND s.deleted_at IS NULL AND (
+				u.is_admin OR u.has_all_services OR EXISTS (
+					SELECT 1 FROM service_access WHERE user_uid = u.uid AND client_id = s.client_id
+				)
+			)
+		)
+		FROM accounts AS u
 		LEFT JOIN (
 			SELECT username, MAX(occurred_at) AS last_sign_in
 			FROM login_history WHERE succeeded = 1 GROUP BY username
@@ -122,7 +138,11 @@ func (s *SQLite) ListAccounts(ctx context.Context) ([]AccountSummary, error) {
 	for rows.Next() {
 		var account AccountSummary
 		var millis sql.NullInt64
-		if err := rows.Scan(&account.Username, &account.IsAdmin, &millis); err != nil {
+		var namesJSON []byte
+		if err := rows.Scan(&account.Username, &account.IsAdmin, &millis, &namesJSON); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(namesJSON, &account.ServiceNames); err != nil {
 			return nil, err
 		}
 		if millis.Valid {
