@@ -17,6 +17,7 @@ type UserStore interface {
 	VerifyPassword(ctx context.Context, username string, password []byte) (string, error)
 	InviteAvailable(ctx context.Context, token string) (bool, error)
 	RedeemInvite(ctx context.Context, token, username string, password []byte) (string, error)
+	RedeemPasswordReset(ctx context.Context, token string, password []byte) error
 	InviteTOTP(ctx context.Context, uid string) (users.InviteTOTPState, error)
 	CompleteInviteTOTP(ctx context.Context, login users.InviteTOTPLogin, now time.Time) error
 	AdminTOTP(ctx context.Context, uid string) (users.AdminTOTPState, error)

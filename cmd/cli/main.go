@@ -33,6 +33,7 @@ func main() {
 						{Name: "lookup", Usage: "Print a user's UID", ArgsUsage: "USERNAME", Action: lookupUser},
 						{Name: "grant-admin", Usage: "Grant global admin to a UID", ArgsUsage: "UID", Action: setAdmin(true)},
 						{Name: "revoke-admin", Usage: "Revoke global admin from a UID", ArgsUsage: "UID", Action: setAdmin(false)},
+						{Name: "reset-password", Usage: "Print a secret, one-time password reset link valid for 30 minutes", ArgsUsage: "UID", Action: resetPassword},
 						{Name: "reset-totp", Usage: "Reset authenticator setup and revoke all sessions for a UID", ArgsUsage: "UID", Action: resetTOTP},
 					},
 				}},

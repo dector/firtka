@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 5
+	schemaVersion = 6
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -88,6 +88,14 @@ const serviceAccessSchema = `
 	);
 `
 
+const passwordResetSchema = `
+	CREATE TABLE password_resets (
+		user_uid TEXT PRIMARY KEY NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+		token_hash BLOB UNIQUE NOT NULL,
+		expires_at INTEGER NOT NULL
+	);
+`
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -124,6 +132,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		fallthrough
 	case 4:
 		if _, err := tx.ExecContext(ctx, serviceAccessSchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 5:
+		if _, err := tx.ExecContext(ctx, passwordResetSchema); err != nil {
 			return err
 		}
 	default:

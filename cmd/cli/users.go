@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -113,6 +114,35 @@ func setAdmin(grant bool) cli.ActionFunc {
 			return err
 		})
 	}
+}
+
+func resetPassword(ctx context.Context, cmd *cli.Command) error {
+	uid := strings.TrimSpace(cmd.Args().First())
+	if cmd.Args().Len() != 1 || uid == "" {
+		return errors.New("usage: firtka ctl users reset-password UID")
+	}
+	cfg, err := config.Resolve()
+	if err != nil {
+		return err
+	}
+	link, err := url.Parse(cfg.Issuer())
+	if err != nil || link.Hostname() == "" || link.User != nil || link.RawQuery != "" || link.ForceQuery || link.Fragment != "" {
+		return errors.New("FIRTKA_SERVER_URL must be an HTTPS or loopback HTTP URL without credentials, query, or fragment")
+	}
+	host := link.Hostname()
+	if link.Scheme != "https" && !(link.Scheme == "http" && (host == "localhost" || net.ParseIP(host).IsLoopback())) {
+		return errors.New("FIRTKA_SERVER_URL must use HTTPS unless it is a loopback URL")
+	}
+	link.Path = strings.TrimSuffix(link.Path, "/") + "/reset-password"
+	return withUsers(ctx, func(accounts *users.SQLite) error {
+		token, err := accounts.CreatePasswordReset(ctx, uid)
+		if err != nil {
+			return fmt.Errorf("create password reset link: %w", err)
+		}
+		link.Fragment = token
+		_, err = fmt.Fprintln(cmd.Writer, link.String())
+		return err
+	})
 }
 
 func resetTOTP(ctx context.Context, cmd *cli.Command) error {
