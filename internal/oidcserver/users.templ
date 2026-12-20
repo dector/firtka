@@ -1,0 +1,56 @@
+package oidcserver
+
+import (
+	"github.com/dector/firtka/internal/users"
+	"time"
+)
+
+templ usersPage(accounts []users.AccountSummary) {
+	@managementPage("users") {
+		<main class="shell">
+			<div>
+				<h1>Users</h1>
+				<p class="description">View registered Firtka accounts.</p>
+			</div>
+			<div class="table-panel users-table">
+				if len(accounts) > 0 {
+					<table aria-label="Registered users">
+						<thead><tr><th scope="col">Username</th><th scope="col">Last successful sign-in (UTC)</th><th scope="col">Service access</th></tr></thead>
+						<tbody>
+							for _, account := range accounts {
+								<tr>
+									<td>
+										{ account.Username }
+										if account.IsAdmin {
+											{ " " }<span class="admin-badge">Admin</span>
+										}
+									</td>
+									<td>
+										if account.LastSignIn != nil {
+											<time datetime={ account.LastSignIn.Format(time.RFC3339) }>{ account.LastSignIn.Format(time.DateTime) }</time>
+										} else {
+											No recorded sign-in
+										}
+									</td>
+									<td>
+										if len(account.ServiceNames) > 0 {
+											<ul class="user-services">
+												for _, name := range account.ServiceNames {
+													<li>{ name }</li>
+												}
+											</ul>
+										} else {
+											None
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				} else {
+					<p class="empty">No users have been added yet.</p>
+				}
+			</div>
+		</main>
+	}
+}

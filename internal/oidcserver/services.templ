@@ -1,0 +1,272 @@
+package oidcserver
+
+import "github.com/dector/firtka/internal/services"
+
+templ servicesPage(registered []services.Service) {
+	@managementPage("services") {
+		<main class="shell">
+			<div class="service-list-heading">
+				<div>
+					<h1>Services</h1>
+					<p class="description">View and manage the applications that use Firtka to sign in.</p>
+				</div>
+				<a class="service-button is-primary" href="./new-service">New service</a>
+			</div>
+			if len(registered) > 0 {
+				<ul class="service-list" role="list" aria-label="Registered services">
+					for _, data := range registered {
+						<li class="service-row">
+							<div class="service-identity">
+								<h2>{ data.Name }</h2>
+								<code>{ data.ClientID }</code>
+							</div>
+							<dl class="service-callback">
+								@registeredCallbackURLs(data.Callbacks)
+							</dl>
+							<div class="service-actions">
+								@serviceStatus(data.Active)
+								<a class="service-button" href={ serviceEditURL(data.ClientID) } aria-label={ "Edit " + data.Name + " (" + data.ClientID + ")" }>Edit</a>
+							</div>
+						</li>
+					}
+				</ul>
+			} else {
+				<div class="service-panel"><p class="description">No services are registered.</p></div>
+			}
+		</main>
+	}
+}
+
+templ newServicePage(form serviceForm) {
+	@managementPage("services") {
+		<main class="shell service-details">
+			<div class="service-heading">
+				<a class="service-back" href="./services">&larr; All services</a>
+				<div>
+					<h1>New service</h1>
+					<p class="description">Register an app to sign in with Firtka. Firtka generates the client ID and secret.</p>
+				</div>
+			</div>
+			<div class="service-panel">
+				if form.Error != "" {
+					<p class="service-error" role="alert">{ form.Error }</p>
+				}
+				<form method="post" action="./new-service" class="service-form">
+					<label>Display name <input type="text" name="name" value={ form.NameInput } maxlength="120" required/></label>
+					@callbackFields(form)
+					<div class="service-actions">
+						<button class="service-button is-primary" type="submit">Create service</button>
+						<a class="service-button" href="./services">Cancel</a>
+					</div>
+				</form>
+			</div>
+		</main>
+	}
+}
+
+templ serviceCreatedPage(data serviceCreatedData) {
+	@managementPage("services") {
+		<main class="shell service-details">
+			<h1>Service created</h1>
+			<section class="service-panel" aria-labelledby="service-setup">
+				<h2 id="service-setup">Configure your app</h2>
+				<p>Save the client secret now. Firtka won’t show it again after you leave this page.</p>
+				<dl class="service-callback">
+					<dt>Issuer URL</dt>
+					<dd><code>{ data.Issuer }</code></dd>
+					<dt>Client ID</dt>
+					<dd><code>{ data.ClientID }</code></dd>
+					<dt>Client secret</dt>
+					<dd><code>{ data.Secret }</code></dd>
+					@callbackURLs(data.RedirectURIs)
+					<dt>Token endpoint authentication</dt>
+					<dd><code>client_secret_basic</code></dd>
+				</dl>
+				<div class="service-actions">
+					<a class="service-button is-primary" href="./services">Back to services</a>
+				</div>
+			</section>
+		</main>
+	}
+}
+
+templ servicePage(data serviceDetails) {
+	@managementPage("services") {
+		<main class="shell service-details">
+			<div class="service-heading">
+				if data.Confirm != "" {
+					<a class="service-back" href={ serviceEditURL(data.ClientID) }>&larr; Back to edit</a>
+					<h1>
+						if data.Confirm == "delete" {
+							Delete service
+						} else {
+							Deactivate service
+						}
+					</h1>
+				} else {
+					<a class="service-back" href="./services">&larr; All services</a>
+					<h1>Edit service</h1>
+				}
+				<div class="service-actions">
+					<strong>{ data.Name }</strong>
+					@serviceStatus(data.Active)
+				</div>
+			</div>
+			if data.Confirm != "" {
+				@serviceConfirmation(data)
+			} else {
+				@serviceEditor(data)
+			}
+		</main>
+	}
+}
+
+templ serviceStatus(active bool) {
+	<span class={ "service-status", templ.KV("is-active", active) }>
+		if active {
+			Active
+		} else {
+			Inactive
+		}
+	</span>
+}
+
+templ serviceEditor(data serviceDetails) {
+	<section class="service-panel" aria-labelledby="service-settings">
+		<h2 id="service-settings">Client settings</h2>
+		<dl class="service-callback">
+			<dt>Client ID · read-only</dt>
+			<dd><code>{ data.ClientID }</code></dd>
+			@registeredCallbackURLs(data.Callbacks)
+		</dl>
+		if data.Form.Error != "" {
+			<p class="service-error" role="alert">{ data.Form.Error }</p>
+		}
+		<form method="post" action="./services" class="service-form">
+			<input type="hidden" name="client_id" value={ data.ClientID }/>
+			<label>Display name <input type="text" name="name" value={ data.Form.NameInput } maxlength="120" placeholder="Defaults to the client ID"/></label>
+			@callbackFields(data.Form)
+			<div class="service-actions">
+				<button class="service-button is-primary" name="action" value="edit">Save changes</button>
+				<a class="service-button" href="./services">Cancel</a>
+			</div>
+		</form>
+	</section>
+	<section class="service-panel" aria-labelledby="service-lifecycle">
+		<h2 id="service-lifecycle">Service access</h2>
+		<p class="description">
+			if data.Active {
+				Deactivate to block sign-ins temporarily, or delete to remove this service from the console.
+			} else {
+				Reactivate to accept new sign-ins, or delete to remove this service from the console.
+			}
+		</p>
+		<div class="service-actions">
+			if data.Active {
+				<a class="service-button" href={ serviceEditURL(data.ClientID) + "&confirm=deactivate" }>Deactivate&hellip;</a>
+			} else {
+				<form method="post" action="./services">
+					<input type="hidden" name="client_id" value={ data.ClientID }/>
+					<button class="service-button" name="action" value="reactivate">Reactivate</button>
+				</form>
+			}
+			<a class="service-button is-danger" href={ serviceEditURL(data.ClientID) + "&confirm=delete" }>Delete&hellip;</a>
+		</div>
+	</section>
+}
+
+templ serviceConfirmation(data serviceDetails) {
+	<section class="service-panel" aria-label="Confirm service action">
+		<p>
+			New and unfinished sign-ins will be blocked.
+			{ " " }
+			if data.Confirm == "delete" {
+				The service will no longer appear in the console, and its client ID will stay reserved. You cannot restore it from the console.
+			} else {
+				You can reactivate this service later.
+			}
+		</p>
+		<form method="post" action="./services" class="service-form">
+			<input type="hidden" name="client_id" value={ data.ClientID }/>
+			<div class="service-option">
+				<label><input type="checkbox" name="revoke_user_info" value="yes" aria-describedby="userinfo-note"/> Also revoke existing UserInfo access immediately</label>
+				<p class="description" id="userinfo-note">Otherwise, issued tokens can access UserInfo until they expire. Neither option signs users out of the client app.</p>
+			</div>
+			<div class="service-actions">
+				<a class="service-button" href={ serviceEditURL(data.ClientID) }>Cancel</a>
+				if data.Confirm == "delete" {
+					<button class="service-button is-danger" name="action" value="delete">Delete service</button>
+				} else {
+					<button class="service-button is-primary" name="action" value="deactivate">Deactivate service</button>
+				}
+			</div>
+		</form>
+	</section>
+}
+
+templ registeredCallbackURLs(callbacks services.CallbackConfig) {
+	{{
+		urls, err := callbacks.RedirectURIs()
+		if err != nil {
+			return err
+		}
+	}}
+	@callbackURLs(urls)
+}
+
+templ callbackURLs(urls []string) {
+	<dt>Registered callback URLs</dt>
+	for _, url := range urls {
+		<dd><code>{ url }</code></dd>
+	}
+}
+
+templ callbackFields(form serviceForm) {
+	<div class="service-form" data-callback-fields>
+		<label>
+			Allowed origins
+			<textarea name="allowed_origins" rows="3" required spellcheck="false" aria-describedby="origins-note" placeholder="https://app.example.com">{ form.OriginsInput() }</textarea>
+		</label>
+		<p class="description" id="origins-note">Enter one exact origin per line, including the scheme and any port. Use HTTPS, or HTTP on loopback. Do not include a path.</p>
+		<fieldset class="callback-rules" aria-describedby="rules-note">
+			<legend>Callback rules</legend>
+			<p class="description" id="rules-note">Enter a path with an optional fixed query. All rules apply together: a host can match both All origins and its own rules.</p>
+			<div class="service-form" data-callback-rules>
+				for _, rule := range form.Rules {
+					<div class="callback-rule" data-callback-rule>
+						<label>
+							Applies to
+							<select name="rule_origin">
+								<option value="">All origins</option>
+								for _, origin := range form.Origins {
+									<option value={ origin } selected?={ origin == rule.Origin }>{ origin }</option>
+								}
+								if rule.Origin != "" && !form.HasOrigin(rule.Origin) {
+									<option value={ rule.Origin } selected>{ rule.Origin } (not listed)</option>
+								}
+							</select>
+						</label>
+						<label>Callback path <input type="text" name="rule_endpoint" value={ rule.Endpoint } placeholder="/auth/callback" required spellcheck="false"/></label>
+						<button class="service-button" type="button" data-remove-callback hidden>Remove rule</button>
+					</div>
+				}
+				if len(form.Rules) == 0 {
+					@blankCallbackRule()
+				}
+			</div>
+			<button class="service-button" type="button" data-add-callback hidden>Add callback rule</button>
+			<template data-blank-callback>
+				@blankCallbackRule()
+			</template>
+		</fieldset>
+	</div>
+	<script src="./service-callbacks.js" defer></script>
+}
+
+templ blankCallbackRule() {
+	<div class="callback-rule" data-callback-rule>
+		<label>Applies to <select name="rule_origin"><option value="">All origins</option></select></label>
+		<label>Callback path <input type="text" name="rule_endpoint" placeholder="/auth/callback" required spellcheck="false"/></label>
+		<button class="service-button" type="button" data-remove-callback hidden>Remove rule</button>
+	</div>
+}

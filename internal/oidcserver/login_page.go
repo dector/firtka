@@ -1,14 +1,11 @@
 package oidcserver
 
 import (
+	"context"
 	_ "embed"
-	"html/template"
 	"net/http"
 	"strings"
 )
-
-//go:embed login.html
-var loginHTML string
 
 //go:embed login.css
 var loginCSS string
@@ -26,13 +23,38 @@ func serveLoginJS(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(loginJS))
 }
 
-var loginPage = template.Must(template.New("login").Parse(loginHTML))
-
 type loginForm struct {
 	Path, ID, Next, Username, Message string
 	InviteToken, InvitePath           string
 	InviteComplete                    bool
 	TOTP                              *totpForm
+}
+
+func (f loginForm) title() string {
+	switch {
+	case f.TOTP != nil && f.TOTP.Secret != "":
+		return "Set up your authenticator"
+	case f.TOTP != nil:
+		return "Verify your sign-in"
+	case f.InviteToken != "" || f.InviteComplete:
+		return "Create an account"
+	default:
+		return "Sign in"
+	}
+}
+
+func (f loginForm) action() string {
+	if f.InviteToken != "" {
+		return f.InvitePath
+	}
+	return f.Path
+}
+
+func (f loginForm) passwordAutocomplete() string {
+	if f.InviteToken != "" {
+		return "new-password"
+	}
+	return "current-password"
 }
 
 func (l *loginServer) renderLogin(w http.ResponseWriter, form loginForm, status int) {
@@ -47,5 +69,5 @@ func (l *loginServer) renderLogin(w http.ResponseWriter, form loginForm, status 
 	}
 	w.Header().Set("Content-Security-Policy", csp)
 	w.WriteHeader(status)
-	_ = loginPage.Execute(w, form)
+	_ = loginPage(form).Render(context.Background(), w)
 }

@@ -2,7 +2,6 @@ package oidcserver
 
 import (
 	"context"
-	"html/template"
 	"log"
 	"net/http"
 	"strconv"
@@ -62,45 +61,5 @@ func (l *loginServer) listLoginHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", styledPageCSP)
-	_ = loginHistoryPage.Execute(w, page)
+	_ = loginHistoryPage(page).Render(r.Context(), w)
 }
-
-var loginHistoryPage = template.Must(template.New("history").Parse(`<!doctype html>
-<html lang="en">
-<head>{{template "head" "history"}}</head>
-<body>
-{{template "header" "history"}}
-<main class="shell">
-  <div>
-    <h1>Login history</h1>
-    <p class="description">Successful and failed Firtka sign-ins, newest first.</p>
-  </div>
-  <div class="table-panel history-table">
-    {{if .Events}}
-    <table aria-label="Login attempts">
-      <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Username</th><th scope="col">Target</th><th scope="col">Outcome</th></tr></thead>
-      <tbody>
-        {{range .Events}}
-        <tr>
-          <td><time datetime="{{.Time.Format "2006-01-02T15:04:05Z07:00"}}">{{.Time.Format "2006-01-02 15:04:05"}}</time></td>
-          <td>{{.Username}}</td>
-          <td>{{if .ServiceName}}{{.ServiceName}}{{else if .ClientID}}{{.ClientID}}{{else}}Admin console{{end}}</td>
-          <td>{{if .Succeeded}}Succeeded{{else}}Failed{{end}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-    {{else if .HasCursor}}<p class="empty">No login attempts on this page.</p>
-    {{else}}<p class="empty">No login attempts have been recorded yet.</p>{{end}}
-  </div>
-  {{if or .Newer .Older .HasCursor}}
-  <nav class="history-pagination" aria-label="History pages">
-    {{if .HasCursor}}<a href="./history">Latest</a>{{end}}
-    {{if .Newer}}<a href="?after={{.Newer}}">Newer</a>{{end}}
-    {{if .Older}}<a href="?before={{.Older}}">Older</a>{{end}}
-  </nav>
-  {{end}}
-</main>
-{{template "footer"}}
-</body>
-</html>` + managementShell))

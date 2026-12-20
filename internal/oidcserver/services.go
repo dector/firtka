@@ -6,13 +6,13 @@ import (
 	"database/sql"
 	_ "embed"
 	"errors"
-	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/a-h/templ"
 	"github.com/dector/firtka/internal/services"
 )
 
@@ -33,7 +33,7 @@ func (l *loginServer) listServices(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not list services.", http.StatusInternalServerError)
 		return
 	}
-	renderServices(w, http.StatusOK, "services", registered)
+	renderServices(r.Context(), w, http.StatusOK, false, servicesPage(registered))
 }
 
 const invalidServiceName = "Enter a valid display name of at most 120 characters."
@@ -67,8 +67,8 @@ func parseServiceForm(values url.Values) serviceForm {
 	return form
 }
 
-func (l *loginServer) showNewService(w http.ResponseWriter, _ *http.Request) {
-	renderServices(w, http.StatusOK, "newService", serviceForm{})
+func (l *loginServer) showNewService(w http.ResponseWriter, r *http.Request) {
+	renderServices(r.Context(), w, http.StatusOK, true, newServicePage(serviceForm{}))
 }
 
 func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +89,7 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 		form.Error = err.Error()
 	}
 	if form.Error != "" {
-		renderServices(w, http.StatusBadRequest, "newService", form)
+		renderServices(r.Context(), w, http.StatusBadRequest, true, newServicePage(form))
 		return
 	}
 
@@ -101,10 +101,14 @@ func (l *loginServer) createService(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Render directly so the secret is never part of a URL or available on a later GET.
-	renderServices(w, http.StatusCreated, "serviceCreated", struct {
-		Issuer, ClientID, Secret string
-		RedirectURIs             []string
-	}{Issuer: l.issuer, ClientID: id, Secret: secret, RedirectURIs: redirectURIs})
+	renderServices(r.Context(), w, http.StatusCreated, false, serviceCreatedPage(serviceCreatedData{
+		Issuer: l.issuer, ClientID: id, Secret: secret, RedirectURIs: redirectURIs,
+	}))
+}
+
+type serviceCreatedData struct {
+	Issuer, ClientID, Secret string
+	RedirectURIs             []string
 }
 
 func validServiceName(name string) bool {
@@ -132,9 +136,9 @@ func (l *loginServer) showService(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, l.cookiePath+"admin/service?id="+url.QueryEscape(service.ClientID), http.StatusSeeOther)
 		return
 	}
-	renderServices(w, http.StatusOK, "service", serviceDetails{
+	renderServices(r.Context(), w, http.StatusOK, true, servicePage(serviceDetails{
 		Service: service, Confirm: confirm, Form: serviceForm{NameInput: service.Name, CallbackConfig: service.Callbacks},
-	})
+	}))
 }
 
 func (l *loginServer) serviceForConsole(w http.ResponseWriter, r *http.Request, id string) (services.Service, bool) {
@@ -153,9 +157,9 @@ func (l *loginServer) serviceForConsole(w http.ResponseWriter, r *http.Request, 
 func (l *loginServer) invalidServiceEdit(w http.ResponseWriter, r *http.Request, id string, form serviceForm) {
 	service, found := l.serviceForConsole(w, r, id)
 	if found {
-		renderServices(w, http.StatusBadRequest, "service", serviceDetails{
+		renderServices(r.Context(), w, http.StatusBadRequest, true, servicePage(serviceDetails{
 			Service: service, Form: form,
-		})
+		}))
 	}
 }
 
@@ -209,10 +213,9 @@ func (l *loginServer) manageService(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, l.cookiePath+"admin/services", http.StatusSeeOther)
 }
 
-//go:embed services.html
-var servicesHTML string
-
-var servicesPages = template.Must(template.New("admin services").Parse(servicesHTML + managementShell))
+func serviceEditURL(id string) string {
+	return "./service?id=" + url.QueryEscape(id)
+}
 
 //go:embed service-callbacks.js
 var serviceCallbacksJS string
@@ -222,13 +225,13 @@ func serveServiceCallbacksJS(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(serviceCallbacksJS))
 }
 
-func renderServices(w http.ResponseWriter, status int, page string, data any) {
+func renderServices(ctx context.Context, w http.ResponseWriter, status int, withScript bool, page templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	csp := styledPageCSP
-	if page == "newService" || page == "service" {
+	if withScript {
 		csp += "; script-src 'self'"
 	}
 	w.Header().Set("Content-Security-Policy", csp)
 	w.WriteHeader(status)
-	_ = servicesPages.ExecuteTemplate(w, page, data)
+	_ = page.Render(ctx, w)
 }

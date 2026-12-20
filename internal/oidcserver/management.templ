@@ -1,0 +1,56 @@
+package oidcserver
+
+templ managementPage(section string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
+			<title>{ "Firtka " + section }</title>
+			<link rel="icon" type="image/svg+xml" href="../favicon.svg"/>
+			<link rel="stylesheet" href="./management.css"/>
+		</head>
+		<body>
+			@managementHeader(section)
+			{ children... }
+			<footer>
+				<div class="shell footer-inner">
+					<span>Firtka</span>
+					<span>OIDC / RFC 6749</span>
+				</div>
+			</footer>
+		</body>
+	</html>
+}
+
+templ managementHeader(section string) {
+	<header>
+		<div class="shell header-inner">
+			<span class="brand">
+				<img src="../favicon.svg" width="20" height="20" alt=""/>
+				Firtka <span class="protocol">OIDC</span>
+			</span>
+			<nav aria-label="Primary">
+				<a
+					href="./users"
+					if section == "users" {
+						aria-current="page"
+					}
+				>Users</a>
+				<a
+					href="./services"
+					if section == "services" {
+						aria-current="page"
+					}
+				>Services</a>
+				<a
+					href="./history"
+					if section == "history" {
+						aria-current="page"
+					}
+				>History</a>
+			</nav>
+		</div>
+	</header>
+}

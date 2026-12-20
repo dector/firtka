@@ -1,5 +1,7 @@
 package oidcserver
 
+//go:generate go tool templ generate
+
 import (
 	_ "embed"
 	"net/http"
@@ -52,35 +54,3 @@ func serveManagementCSS(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	_, _ = w.Write([]byte(managementCSS))
 }
-
-const managementShell = `{{define "head"}}
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>Firtka {{.}}</title>
-  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-  <link rel="stylesheet" href="./management.css">
-{{end}}
-{{define "header"}}
-<header>
-  <div class="shell header-inner">
-    <span class="brand">
-      <img src="../favicon.svg" width="20" height="20" alt="">
-      Firtka <span class="protocol">OIDC</span>
-    </span>
-    <nav aria-label="Primary">
-      <a href="./users"{{if eq . "users"}} aria-current="page"{{end}}>Users</a>
-      <a href="./services"{{if eq . "services"}} aria-current="page"{{end}}>Services</a>
-      <a href="./history"{{if eq . "history"}} aria-current="page"{{end}}>History</a>
-    </nav>
-  </div>
-</header>
-{{end}}
-{{define "footer"}}
-<footer>
-  <div class="shell footer-inner">
-    <span>Firtka</span>
-    <span>OIDC / RFC 6749</span>
-  </div>
-</footer>
-{{end}}`

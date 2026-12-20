@@ -1,0 +1,65 @@
+package oidcserver
+
+import (
+	"strconv"
+	"time"
+)
+
+templ loginHistoryPage(page historyPageData) {
+	@managementPage("history") {
+		<main class="shell">
+			<div>
+				<h1>Login history</h1>
+				<p class="description">Successful and failed Firtka sign-ins, newest first.</p>
+			</div>
+			<div class="table-panel history-table">
+				if len(page.Events) > 0 {
+					<table aria-label="Login attempts">
+						<thead><tr><th scope="col">Time (UTC)</th><th scope="col">Username</th><th scope="col">Target</th><th scope="col">Outcome</th></tr></thead>
+						<tbody>
+							for _, event := range page.Events {
+								<tr>
+									<td><time datetime={ event.Time.Format(time.RFC3339) }>{ event.Time.Format(time.DateTime) }</time></td>
+									<td>{ event.Username }</td>
+									<td>
+										if event.ServiceName != "" {
+											{ event.ServiceName }
+										} else if event.ClientID != "" {
+											{ event.ClientID }
+										} else {
+											Admin console
+										}
+									</td>
+									<td>
+										if event.Succeeded {
+											Succeeded
+										} else {
+											Failed
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				} else if page.HasCursor {
+					<p class="empty">No login attempts on this page.</p>
+				} else {
+					<p class="empty">No login attempts have been recorded yet.</p>
+				}
+			</div>
+			if page.Newer != 0 || page.Older != 0 || page.HasCursor {
+				<nav class="history-pagination" aria-label="History pages">
+					if page.HasCursor {
+						<a href="./history">Latest</a>
+					}
+					if page.Newer != 0 {
+						<a href={ "?after=" + strconv.FormatInt(page.Newer, 10) }>Newer</a>
+					}
+					if page.Older != 0 {
+						<a href={ "?before=" + strconv.FormatInt(page.Older, 10) }>Older</a>
+					}
+				</nav>
+			}
+		</main>
+	}
+}

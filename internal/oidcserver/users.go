@@ -2,7 +2,6 @@ package oidcserver
 
 import (
 	"context"
-	"html/template"
 	"net/http"
 	"time"
 
@@ -35,36 +34,5 @@ func (l *loginServer) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", styledPageCSP)
-	_ = usersPage.Execute(w, accounts)
+	_ = usersPage(accounts).Render(r.Context(), w)
 }
-
-var usersPage = template.Must(template.New("users").Parse(`<!doctype html>
-<html lang="en">
-<head>{{template "head" "users"}}</head>
-<body>
-{{template "header" "users"}}
-<main class="shell">
-  <div>
-    <h1>Users</h1>
-    <p class="description">View registered Firtka accounts.</p>
-  </div>
-  <div class="table-panel users-table">
-    {{if .}}
-    <table aria-label="Registered users">
-      <thead><tr><th scope="col">Username</th><th scope="col">Last successful sign-in (UTC)</th><th scope="col">Service access</th></tr></thead>
-      <tbody>
-        {{range .}}
-        <tr>
-          <td>{{.Username}}{{if .IsAdmin}} <span class="admin-badge">Admin</span>{{end}}</td>
-          <td>{{with .LastSignIn}}<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "2006-01-02 15:04:05"}}</time>{{else}}No recorded sign-in{{end}}</td>
-          <td>{{if .ServiceNames}}<ul class="user-services">{{range .ServiceNames}}<li>{{.}}</li>{{end}}</ul>{{else}}None{{end}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-    {{else}}<p class="empty">No users have been added yet.</p>{{end}}
-  </div>
-</main>
-{{template "footer"}}
-</body>
-</html>` + managementShell))

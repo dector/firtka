@@ -1,0 +1,33 @@
+package oidcserver
+
+templ errorPage(data errorPageData) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
+			<title>{ data.Title }</title>
+			if data.InlineStyle {
+				// Emit the embedded stylesheet unchanged so its CSP hash still matches.
+				@templ.Raw("<style>" + notFoundCSS + "</style>")
+			} else {
+				<link rel="icon" type="image/svg+xml" href={ data.AssetPath + "favicon.svg" }/>
+				<link rel="stylesheet" href={ data.AssetPath + "not-found.css" }/>
+			}
+		</head>
+		<body>
+			<main>
+				<svg width="24" height="24" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+					<path d="M3 4L8.5 5.5V16L3 17.5V4Z M17 4L11.5 5.5V16L17 17.5V4Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"></path>
+				</svg>
+				<div>
+					<h1>{ data.Title }</h1>
+					if data.Message != "" {
+						<p>{ data.Message }</p>
+					}
+				</div>
+			</main>
+		</body>
+	</html>
+}

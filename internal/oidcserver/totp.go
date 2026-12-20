@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"html/template"
 	"image/png"
 	"net/http"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 
+	"github.com/a-h/templ"
 	"github.com/dector/firtka/internal/ephemeral"
 	"github.com/dector/firtka/internal/users"
 )
@@ -31,7 +31,7 @@ type adminLogin struct {
 
 type totpForm struct {
 	Secret     string
-	QR         template.URL
+	QR         templ.SafeURL
 	Invite     bool
 	Onboarding bool
 }
@@ -128,7 +128,7 @@ func newTOTPForm(key *otp.Key) *totpForm {
 		if image, err := key.Image(224, 224); err == nil {
 			var buf bytes.Buffer
 			if err := png.Encode(&buf, image); err == nil {
-				form.QR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()))
+				form.QR = templ.SafeURL("data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()))
 			}
 		}
 	}

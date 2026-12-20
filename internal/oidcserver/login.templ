@@ -1,0 +1,133 @@
+package oidcserver
+
+templ loginPage(form loginForm) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="dark"/>
+			<title>{ form.title() } — Firtka OIDC</title>
+			<link rel="icon" type="image/svg+xml" href="./favicon.svg"/>
+			<link rel="stylesheet" href="./login.css"/>
+			if form.TOTP == nil && !form.InviteComplete {
+				<script src="./login.js" defer></script>
+			}
+		</head>
+		<body>
+			<main>
+				<header class="brand">
+					<img src="./favicon.svg" width="20" height="20" alt=""/>
+					Firtka <span class="protocol">OIDC</span>
+				</header>
+				<section class="card" aria-labelledby="login-heading">
+					if form.InviteComplete {
+						<div>
+							<h1 id="login-heading">Your account is ready</h1>
+							<p class="description">Open the service you want to use and sign in with your new Firtka account.</p>
+						</div>
+					} else if form.TOTP != nil {
+						<div>
+							if form.TOTP.Secret != "" {
+								<h1 id="login-heading">Set up your authenticator</h1>
+								<p class="description">
+									Add Firtka for <strong>{ form.Username }</strong> in your authenticator app.
+									{ " " }
+									if form.TOTP.QR != "" {
+										Scan the QR code or enter the setup key manually.
+									} else {
+										Enter the setup key manually.
+									}
+								</p>
+								if form.TOTP.QR != "" {
+									<img class="totp-qr" src={ form.TOTP.QR } width="224" height="224" alt="Authenticator setup QR code"/>
+								}
+								<p class="description">Setup key: <code class="setup-key">{ form.TOTP.Secret }</code></p>
+								if form.TOTP.Invite {
+									<p class="description">Authenticator setup is recommended. If you skip it, Firtka will offer it next time you sign in with your password.</p>
+								}
+							} else {
+								<h1 id="login-heading">Verify your sign-in</h1>
+								<p class="description">Enter the current code from your authenticator app for <strong>{ form.Username }</strong>.</p>
+							}
+						</div>
+						<form method="post" action={ form.Path }>
+							if form.TOTP.Invite {
+								<input type="hidden" name="invite-totp" value="1"/>
+							}
+							<div class="field">
+								<label for="totp">Six-digit authenticator code</label>
+								<input id="totp" name="totp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required/>
+							</div>
+							if form.Message != "" {
+								<p class="notice" role="alert">{ form.Message }</p>
+							}
+							<button class="submit" type="submit">
+								if form.TOTP.Onboarding {
+									Confirm setup
+								} else if form.TOTP.Secret != "" {
+									Confirm setup and sign in
+								} else {
+									Verify and sign in
+								}
+							</button>
+							if form.TOTP.Invite && form.TOTP.Secret != "" {
+								<button class="submit secondary" type="submit" name="skip" value="1" formnovalidate>Skip for now</button>
+							}
+						</form>
+					} else {
+						<div>
+							<h1 id="login-heading">
+								if form.InviteToken != "" {
+									Create your Firtka account
+								} else {
+									Sign in
+								}
+							</h1>
+							<p class="description">
+								if form.InviteToken != "" {
+									Choose a username and a password (12–72 bytes).
+								} else if form.ID != "" {
+									Enter your Firtka username and password to continue to the service.
+								} else {
+									Enter your Firtka username and password to access the admin console.
+								}
+							</p>
+						</div>
+						<form method="post" action={ form.action() }>
+							if form.InviteToken != "" {
+								<input type="hidden" name="token" value={ form.InviteToken }/>
+							} else if form.ID != "" {
+								<input type="hidden" name="id" value={ form.ID }/>
+							} else {
+								<input type="hidden" name="next" value={ form.Next }/>
+							}
+							<div class="field">
+								<label for="username">Username</label>
+								<input id="username" name="username" value={ form.Username } autocomplete="username" required/>
+							</div>
+							<div class="field">
+								<label for="password">Password</label>
+								<div class="password-field">
+									<input id="password" name="password" type="password" autocomplete={ form.passwordAutocomplete() } required/>
+									<button type="button" class="password-toggle" id="password-toggle" aria-controls="password" hidden>Show password</button>
+								</div>
+							</div>
+							if form.Message != "" {
+								<p class="notice" role="alert">{ form.Message }</p>
+							}
+							<button class="submit" type="submit">
+								if form.InviteToken != "" {
+									Create account
+								} else {
+									Sign in
+								}
+							</button>
+						</form>
+					}
+				</section>
+				<footer>OpenID Connect 1.0</footer>
+			</main>
+		</body>
+	</html>
+}
