@@ -11,7 +11,7 @@ import (
 const (
 	uidAlphabet   = "23456789abcdefghjkmnpqrstuvwxyz"
 	uidLength     = 26
-	schemaVersion = 8
+	schemaVersion = 9
 )
 
 func newUID() (string, error) { return gonanoid.Generate(uidAlphabet, uidLength) }
@@ -101,6 +101,15 @@ const inviteTOTPResetSchema = `
 	ALTER TABLE invited_users ADD COLUMN reenroll_required INTEGER NOT NULL DEFAULT 0 CHECK (reenroll_required IN (0, 1));
 `
 
+const serviceSignInSchema = `
+	CREATE TABLE service_sign_ins (
+		user_uid TEXT NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+		client_id TEXT NOT NULL REFERENCES services(client_id) ON DELETE CASCADE,
+		last_signed_in_at INTEGER NOT NULL,
+		PRIMARY KEY (user_uid, client_id)
+	);
+`
+
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -152,6 +161,11 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		fallthrough
 	case 7:
 		if _, err := tx.ExecContext(ctx, `ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))`); err != nil {
+			return err
+		}
+		fallthrough
+	case 8:
+		if _, err := tx.ExecContext(ctx, serviceSignInSchema); err != nil {
 			return err
 		}
 	default:

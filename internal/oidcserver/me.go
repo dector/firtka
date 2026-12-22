@@ -10,7 +10,9 @@ import (
 const accountLoginName = "Firtka account"
 
 func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
-	session, found, err := l.users.FindSession(r.Context(), l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
+	ctx := r.Context()
+	w.Header().Set("Cache-Control", "no-store")
+	session, found, err := l.users.FindSession(ctx, l.issuer, ephemeral.Cookie(r, sessionCookie), time.Now())
 	if err != nil {
 		http.Error(w, "Could not check the sign-in session.", http.StatusInternalServerError)
 		return
@@ -19,9 +21,14 @@ func (l *loginServer) me(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, l.loginPath+"?next=me", http.StatusSeeOther)
 		return
 	}
+	services, err := l.users.AccessibleServices(ctx, session.UserUID)
+	if err != nil {
+		http.Error(w, "Could not load service access.", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", styledPageCSP)
-	_ = mePage(session.Username).Render(r.Context(), w)
+	_ = mePage(session.Username, services).Render(ctx, w)
 }
 
 func (l *loginServer) finishAccountLogin(w http.ResponseWriter, r *http.Request, username string) {

@@ -109,7 +109,10 @@ func New(issuer string, services ServiceStore, users UserStore) (http.Handler, e
 	mux.HandleFunc("GET /login.css", serveLoginCSS)
 	mux.HandleFunc("GET /login.js", serveLoginJS)
 	mux.HandleFunc("GET "+provider.AuthorizationEndpoint().Relative(), login.authorize)
-	mux.Handle("POST "+provider.TokenEndpoint().Relative(), provider)
+	mux.HandleFunc("POST "+provider.TokenEndpoint().Relative(), func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), tokenExchangeKey{}, new(tokenExchange))
+		provider.ServeHTTP(w, r.WithContext(ctx))
+	})
 	mux.Handle("GET "+provider.KeysEndpoint().Relative(), provider)
 	mux.Handle("GET "+oidc.DiscoveryEndpoint, provider)
 	mux.Handle("GET "+provider.UserinfoEndpoint().Relative(), provider)

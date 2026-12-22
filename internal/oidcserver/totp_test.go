@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dector/firtka/internal/database"
+	"github.com/dector/firtka/internal/services"
 	"github.com/dector/firtka/internal/users"
 	"github.com/pquerna/otp/totp"
 )
@@ -31,6 +32,10 @@ func TestEnrolledInvitedAccountSignIn(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer db.Close()
+		registry, err := services.New(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
 		accounts, err := users.New(ctx, db)
 		if err != nil {
 			t.Fatal(err)
@@ -65,7 +70,7 @@ func TestEnrolledInvitedAccountSignIn(t *testing.T) {
 			}
 		}
 
-		handler, err := New(issuer, nil, accounts)
+		handler, err := New(issuer, registry, accounts)
 		if err != nil {
 			t.Fatal(err)
 		}

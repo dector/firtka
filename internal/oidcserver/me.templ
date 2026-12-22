@@ -1,6 +1,12 @@
 package oidcserver
 
-templ mePage(username string) {
+import (
+	"time"
+
+	"github.com/dector/firtka/internal/users"
+)
+
+templ mePage(username string, services []users.AccessibleService) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -17,6 +23,28 @@ templ mePage(username string) {
 					<form method="post" action="./logout">
 						<button class="submit" type="submit">Sign out of Firtka</button>
 					</form>
+				</section>
+				<section class="card account-services" aria-labelledby="services-heading">
+					<h2 id="services-heading">Services you can access</h2>
+					if len(services) == 0 {
+						<p class="description">You don’t have access to any active services.</p>
+					} else {
+						<ul class="account-service-list" role="list">
+							for _, service := range services {
+								<li>
+									<strong>{ service.Name }</strong>
+									<div class="description">
+										if service.LastSignInAt.IsZero() {
+											No sign-in recorded
+										} else {
+											Last sign-in:
+											<time datetime={ service.LastSignInAt.Format(time.RFC3339) }>{ service.LastSignInAt.Format(time.DateTime) } UTC</time>
+										}
+									</div>
+								</li>
+							}
+						</ul>
+					}
 				</section>
 			</main>
 		</body>

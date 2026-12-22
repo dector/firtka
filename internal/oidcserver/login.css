@@ -43,6 +43,10 @@ main { display: grid; width: min(100%, 400px); gap: 24px; }
 
 h1 { margin: 0; font-size: 24px; line-height: 30px; font-weight: 600; }
 .description { margin: 4px 0 0; color: var(--muted); text-wrap: pretty; }
+.account-services { gap: 12px; overflow-wrap: anywhere; }
+.account-services h2 { margin: 0; font-size: 18px; line-height: 24px; }
+.account-service-list { list-style: none; margin: 0; padding: 0; }
+.account-service-list li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .totp-qr {
   display: block;
   width: 256px;

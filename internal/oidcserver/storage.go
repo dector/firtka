@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/subtle"
 	"errors"
+	"log"
 	"slices"
 	"time"
 
@@ -58,6 +59,12 @@ type accessGrant struct {
 	profile         bool
 	clientID        string
 	userInfoVersion int64
+}
+
+type tokenExchangeKey struct{}
+
+type tokenExchange struct {
+	requestID, userUID, clientID string
 }
 
 type storage struct {
@@ -145,9 +152,17 @@ func (s *storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRe
 	return nil, oidc.ErrInvalidGrant()
 }
 
-func (s *storage) DeleteAuthRequest(_ context.Context, id string) error {
+func (s *storage) DeleteAuthRequest(ctx context.Context, id string) error {
 	s.pending.Take(id)
 	s.approved.Take(id)
+	// The provider finalizes the code exchange here, after creating both tokens.
+	if exchange, ok := ctx.Value(tokenExchangeKey{}).(*tokenExchange); ok && exchange.requestID == id {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if err := s.users.RecordServiceSignIn(ctx, exchange.userUID, exchange.clientID, time.Now()); err != nil {
+			log.Printf("Could not record service sign-in: %v", err)
+		}
+	}
 	return nil
 }
 
@@ -165,6 +180,9 @@ func (s *storage) CreateAccessToken(ctx context.Context, request op.TokenRequest
 		user: req.user, profile: slices.Contains(req.Scopes, oidc.ScopeProfile),
 		clientID: req.ClientID, userInfoVersion: registered.userInfoVersion,
 	}, accessTTL)
+	if exchange, ok := ctx.Value(tokenExchangeKey{}).(*tokenExchange); ok {
+		*exchange = tokenExchange{requestID: req.id, userUID: req.user.uid, clientID: req.ClientID}
+	}
 	return id, time.Now().Add(accessTTL), nil
 }
 
